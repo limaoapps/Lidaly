@@ -1,0 +1,448 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidPhotoList(val) {
+      return val is list && val.size() <= 6 && (val.size() == 0 || (val[0] is string && val[0].size() <= 500));
+    }
+
+    function isValidMaterialList(data) {
+      return !('materialItems' in data) || (
+        data.materialItems is list &&
+        data.materialItems.size() <= 30 &&
+        (data.materialItems.size() == 0 || data.materialItems[0] is map)
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.businessName, 0, 120) &&
+        isValidBoundedString(data.ownerName, 0, 120) &&
+        isValidBoundedString(data.trade, 0, 80) &&
+        isValidBoundedString(data.document, 0, 20) &&
+        isValidBoundedString(data.phone, 0, 25) &&
+        data.plan in ['FREE', 'PRO'] &&
+        isValidOptionalString(data, 'logoPath', 500) &&
+        data.nextOsNumber is int && data.nextOsNumber >= 1 && data.nextOsNumber <= 999999 &&
+        data.nextQuoteNumber is int && data.nextQuoteNumber >= 1 && data.nextQuoteNumber <= 999999 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Only fullName, phone, and street (address) are mandatory
+    function isValidClient(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.fullName, 1, 120) &&
+        isValidBoundedString(data.cpf, 0, 14) &&
+        isValidBoundedString(data.phone, 10, 20) &&
+        isValidBoundedString(data.cep, 0, 10) &&
+        isValidBoundedString(data.street, 1, 160) &&
+        isValidBoundedString(data.number, 0, 20) &&
+        isValidBoundedString(data.neighborhood, 0, 100) &&
+        isValidBoundedString(data.city, 0, 100) &&
+        isValidBoundedString(data.state, 0, 2) &&
+        isValidOptionalString(data, 'notes', 1000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCatalogMaterial(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.name, 1, 120) &&
+        isValidBoundedString(data.unit, 1, 20) &&
+        data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 999999 &&
+        isValidOptionalString(data, 'category', 60) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTechVisit(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.clientId, 1, 128) &&
+        isValidBoundedString(data.clientName, 1, 120) &&
+        isValidBoundedString(data.clientPhone, 0, 25) &&
+        isValidBoundedString(data.clientAddress, 0, 300) &&
+        isValidBoundedString(data.scheduledDate, 1, 30) &&
+        isValidBoundedString(data.scheduledTime, 0, 15) &&
+        data.visitFee is number && data.visitFee >= 0 && data.visitFee <= 99999 &&
+        isValidOptionalString(data, 'notes', 2000) &&
+        data.status in ['SCHEDULED', 'DONE', 'CONVERTED', 'CANCELLED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidScheduleConfig(data, userId) {
+      return data.userId == userId &&
+        data.workDays is list && data.workDays.size() >= 1 && data.workDays.size() <= 7 &&
+        data.startHour is int && data.startHour >= 0 && data.startHour <= 22 &&
+        data.endHour is int && data.endHour >= 1 && data.endHour <= 23 &&
+        data.endHour > data.startHour &&
+        data.slotIntervalMinutes in [30, 60, 90, 120] &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.slotKey, 10, 30) &&
+        isValidBoundedString(data.clientId, 0, 128) &&
+        isValidBoundedString(data.clientName, 1, 120) &&
+        isValidBoundedString(data.clientPhone, 0, 25) &&
+        isValidBoundedString(data.clientAddress, 0, 300) &&
+        isValidBoundedString(data.serviceType, 1, 120) &&
+        isValidBoundedString(data.scheduledDate, 8, 30) &&
+        isValidBoundedString(data.scheduledTime, 4, 15) &&
+        isValidOptionalString(data, 'quoteId', 128) &&
+        isValidOptionalString(data, 'workOrderId', 128) &&
+        isValidOptionalString(data, 'osNumber', 32) &&
+        isValidOptionalString(data, 'notes', 1000) &&
+        data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuote(data, userId) {
+      return data.userId == userId &&
+        data.quoteNumber is int && data.quoteNumber >= 1 && data.quoteNumber <= 999999 &&
+        isValidBoundedString(data.clientId, 1, 128) &&
+        isValidBoundedString(data.clientName, 1, 120) &&
+        isValidBoundedString(data.clientCpf, 0, 18) &&
+        isValidBoundedString(data.clientPhone, 0, 25) &&
+        isValidBoundedString(data.clientAddress, 0, 300) &&
+        isValidBoundedString(data.serviceType, 1, 100) &&
+        isValidBoundedString(data.description, 0, 2000) &&
+        isValidBoundedString(data.materials, 0, 2000) &&
+        (!('materialsTotal' in data) || (data.materialsTotal is number && data.materialsTotal >= 0 && data.materialsTotal <= 9999999)) &&
+        isValidMaterialList(data) &&
+        data.laborValue is number && data.laborValue >= 0 && data.laborValue <= 9999999 &&
+        data.travelFee is number && data.travelFee >= 0 && data.travelFee <= 9999999 &&
+        data.totalValue is number && data.totalValue >= 0 && data.totalValue <= 29999999 &&
+        isValidBoundedString(data.executionTerm, 0, 100) &&
+        isValidBoundedString(data.warranty, 0, 100) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.yearMonth is string && data.yearMonth.matches('^\\d{4}-\\d{2}$') &&
+        isValidOptionalString(data, 'linkedOsId', 128) &&
+        isValidOptionalString(data, 'linkedOsNumber', 32) &&
+        isValidOptionalString(data, 'publicToken', 64) &&
+        isValidOptionalString(data, 'accessCode', 10) &&
+        isValidOptionalString(data, 'scheduledDate', 30) &&
+        isValidOptionalString(data, 'scheduledTime', 15) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicQuote(data) {
+      return isValidBoundedString(data.ownerUid, 1, 128) &&
+        isValidBoundedString(data.quoteId, 1, 128) &&
+        data.quoteNumber is int && data.quoteNumber >= 1 && data.quoteNumber <= 999999 &&
+        isValidBoundedString(data.businessName, 0, 120) &&
+        isValidBoundedString(data.businessTrade, 0, 80) &&
+        isValidBoundedString(data.businessPhone, 0, 25) &&
+        isValidBoundedString(data.clientName, 1, 120) &&
+        isValidBoundedString(data.serviceType, 1, 100) &&
+        isValidBoundedString(data.description, 0, 2000) &&
+        isValidBoundedString(data.materials, 0, 2000) &&
+        data.materialsTotal is number && data.materialsTotal >= 0 && data.materialsTotal <= 9999999 &&
+        data.laborValue is number && data.laborValue >= 0 && data.laborValue <= 9999999 &&
+        data.travelFee is number && data.travelFee >= 0 && data.travelFee <= 9999999 &&
+        data.totalValue is number && data.totalValue >= 0 && data.totalValue <= 29999999 &&
+        isValidBoundedString(data.executionTerm, 0, 100) &&
+        isValidBoundedString(data.warranty, 0, 100) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isValidOptionalString(data, 'scheduledDate', 30) &&
+        isValidOptionalString(data, 'scheduledTime', 15) &&
+        data.workDays is list && data.workDays.size() >= 1 && data.workDays.size() <= 7 &&
+        data.startHour is int && data.startHour >= 0 && data.startHour <= 22 &&
+        data.endHour is int && data.endHour >= 1 && data.endHour <= 23 &&
+        data.slotIntervalMinutes in [30, 60, 90, 120] &&
+        data.bookedSlots is list && data.bookedSlots.size() <= 200 &&
+        isValidBoundedString(data.accessCodeHash, 64, 64) &&
+        isValidOptionalString(data, 'accessCodeAttempt', 10) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPinAttempt(token, data, existingData) {
+      return ('accessCodeAttempt' in data) &&
+        data.accessCodeAttempt is string &&
+        data.accessCodeAttempt.matches('^\\d{5}$') &&
+        hashing.sha256((token + ':' + data.accessCodeAttempt).toUtf8()).toHexString().lower() == existingData.accessCodeHash.lower();
+    }
+
+    function canCompleteWorkOrder(data) {
+      return (('signaturePath' in data) && data.signaturePath is string && data.signaturePath.size() > 0) ||
+        (('signatureUnavailableReason' in data) && data.signatureUnavailableReason is string && data.signatureUnavailableReason.size() >= 5);
+    }
+
+    function isValidWorkOrder(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.osNumber, 1, 32) &&
+        data.osSequence is int && data.osSequence >= 1 && data.osSequence <= 999999 &&
+        isValidOptionalString(data, 'quoteId', 128) &&
+        isValidBoundedString(data.clientId, 1, 128) &&
+        isValidBoundedString(data.clientName, 1, 120) &&
+        isValidBoundedString(data.clientPhone, 0, 25) &&
+        isValidBoundedString(data.clientAddress, 0, 300) &&
+        isValidBoundedString(data.serviceType, 1, 100) &&
+        isValidBoundedString(data.description, 0, 2000) &&
+        data.closedValue is number && data.closedValue >= 0 && data.closedValue <= 29999999 &&
+        isValidBoundedString(data.scheduledDate, 0, 30) &&
+        isValidOptionalString(data, 'scheduledTime', 15) &&
+        isValidOptionalString(data, 'completedDate', 30) &&
+        data.yearMonth is string && data.yearMonth.matches('^\\d{4}-\\d{2}$') &&
+        data.status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL', 'COMPLETED', 'CANCELLED'] &&
+        data.paymentStatus in ['PENDING', 'RECEIVED'] &&
+        isValidOptionalString(data, 'paymentDate', 30) &&
+        isValidPhotoList(data.beforePhotoPaths) &&
+        isValidPhotoList(data.afterPhotoPaths) &&
+        isValidOptionalString(data, 'signaturePath', 500) &&
+        isValidOptionalString(data, 'signatureUnavailableReason', 500) &&
+        isValidOptionalString(data, 'finalNotes', 2000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Secret-link public quote view (unlisted — direct get by token only)
+    match /publicQuotes/{token} {
+      allow get: if isValidId(token);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isOwner(incoming().ownerUid) &&
+        isValidId(token) &&
+        incoming().status == 'PENDING' &&
+        isValidPublicQuote(incoming());
+
+      allow update: if isValidId(token) &&
+        isValidPublicQuote(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().quoteId == existing().quoteId &&
+        (
+          isOwner(existing().ownerUid) ||
+          (
+            existing().status == 'PENDING' &&
+            incoming().status == 'APPROVED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scheduledDate', 'scheduledTime', 'accessCodeAttempt', 'updatedAt']) &&
+            isValidPinAttempt(token, incoming(), existing()) &&
+            incoming().scheduledDate is string && incoming().scheduledDate.matches('^\\d{2}/\\d{2}/\\d{4}$') &&
+            incoming().scheduledTime is string && incoming().scheduledTime.matches('^\\d{2}:\\d{2}$') &&
+            !((incoming().scheduledDate + '_' + incoming().scheduledTime) in existing().bookedSlots)
+          ) ||
+          (
+            existing().status == 'PENDING' &&
+            incoming().status == 'REJECTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'accessCodeAttempt', 'updatedAt']) &&
+            isValidPinAttempt(token, incoming(), existing())
+          )
+        );
+
+      allow delete: if isSignedIn() && isOwner(existing().ownerUid);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'logoPath', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'logoPath', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['nextOsNumber', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['nextQuoteNumber', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /scheduleConfig/{configId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isValidId(configId) &&
+          isValidScheduleConfig(incoming(), userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /appointments/{appointmentId} {
+        allow get: if isOwner(userId) && isValidId(appointmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(appointmentId) &&
+          isValidAppointment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(appointmentId) &&
+          isValidAppointment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt;
+
+        allow delete: if isOwner(userId) && isValidId(appointmentId);
+      }
+
+      match /clients/{clientId} {
+        allow get: if isOwner(userId) && isValidId(clientId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(clientId) &&
+          incoming().keys().hasAll(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidClient(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(clientId) &&
+          isValidClient(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(clientId);
+      }
+
+      match /catalog/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(itemId) &&
+          incoming().keys().hasAll(['userId', 'name', 'unit', 'unitPrice', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'unit', 'unitPrice', 'category', 'createdAt', 'updatedAt']) &&
+          isValidCatalogMaterial(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(itemId) &&
+          isValidCatalogMaterial(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'unit', 'unitPrice', 'category', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /techVisits/{visitId} {
+        allow get: if isOwner(userId) && isValidId(visitId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(visitId) &&
+          incoming().keys().hasAll(['userId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().status == 'SCHEDULED' &&
+          isValidTechVisit(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(visitId) &&
+          isValidTechVisit(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'status', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(visitId);
+      }
+
+      match /quotes/{quoteId} {
+        allow get: if isOwner(userId) && isValidId(quoteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(quoteId) &&
+          incoming().keys().hasAll(['userId', 'quoteNumber', 'clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status', 'yearMonth', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'quoteNumber', 'clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status', 'yearMonth', 'linkedOsId', 'linkedOsNumber', 'publicToken', 'accessCode', 'scheduledDate', 'scheduledTime', 'createdAt', 'updatedAt']) &&
+          incoming().status == 'PENDING' &&
+          isValidQuote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(quoteId) &&
+          isValidQuote(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().quoteNumber == existing().quoteNumber &&
+          (
+            (existing().status == 'PENDING' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'publicToken', 'accessCode', 'updatedAt'])) ||
+            (existing().status == 'PENDING' && incoming().status == 'APPROVED' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'linkedOsId', 'linkedOsNumber', 'scheduledDate', 'scheduledTime', 'updatedAt'])) ||
+            (existing().status == 'PENDING' && incoming().status == 'REJECTED' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+
+        allow delete: if isOwner(userId) && isValidId(quoteId);
+      }
+
+      match /workOrders/{workOrderId} {
+        allow get: if isOwner(userId) && isValidId(workOrderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(workOrderId) &&
+          incoming().keys().hasAll(['userId', 'osNumber', 'osSequence', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'closedValue', 'scheduledDate', 'yearMonth', 'status', 'paymentStatus', 'beforePhotoPaths', 'afterPhotoPaths', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'osNumber', 'osSequence', 'quoteId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'closedValue', 'scheduledDate', 'scheduledTime', 'completedDate', 'yearMonth', 'status', 'paymentStatus', 'paymentDate', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'createdAt', 'updatedAt']) &&
+          incoming().status == 'SCHEDULED' &&
+          incoming().paymentStatus == 'PENDING' &&
+          isValidWorkOrder(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(workOrderId) &&
+          isValidWorkOrder(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().osSequence == existing().osSequence &&
+          incoming().osNumber == existing().osNumber &&
+          (
+            (existing().status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scheduledDate', 'scheduledTime', 'completedDate', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'updatedAt']) &&
+              (incoming().status != 'COMPLETED' || canCompleteWorkOrder(incoming()))) ||
+            (existing().status != 'CANCELLED' &&
+              incoming().status == existing().status &&
+              existing().paymentStatus == 'PENDING' &&
+              incoming().paymentStatus == 'RECEIVED' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentDate', 'updatedAt']))
+          );
+
+        allow delete: if isOwner(userId) && isValidId(workOrderId);
+      }
+    }
+  }
+}

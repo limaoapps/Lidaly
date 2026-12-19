@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aprovação de Orçamento • Autônomo Pro</title>
+  <style>
+    :root {
+      --navy: #0F3D75;
+      --emerald: #0E9F6E;
+      --bg: #F4F7FB;
+      --surface: #FFFFFF;
+      --text: #102033;
+      --muted: #5A6B82;
+      --border: #D9E2EC;
+      --danger: #C62828;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 560px; margin: 0 auto; }
+    .card { background: var(--surface); border-radius: 18px; padding: 20px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(15,61,117,0.06); }
+    .hero { background: var(--navy); color: #fff; }
+    .hero h1 { margin: 0 0 4px; font-size: 22px; }
+    .hero p { margin: 0; color: #D7E5F8; font-size: 14px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--emerald); color: #fff; margin-bottom: 8px; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 14px; }
+    .row.total { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; font-size: 18px; font-weight: 800; color: var(--emerald); }
+    .label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; margin-top: 10px; }
+    .materials { white-space: pre-line; font-size: 13px; color: var(--text); background: var(--bg); padding: 10px; border-radius: 10px; }
+    .actions { display: flex; gap: 10px; }
+    button { border: none; border-radius: 14px; padding: 14px 16px; font-size: 15px; font-weight: 700; cursor: pointer; min-height: 48px; }
+    .btn-approve { background: var(--emerald); color: #fff; flex: 1; }
+    .btn-reject { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); flex: 1; }
+    .btn-back { background: #fff; color: var(--navy); border: 1.5px solid var(--border); width: 100%; margin-top: 8px; }
+    .btn-confirm { background: var(--emerald); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-nav { background: var(--bg); color: var(--navy); padding: 8px 12px; min-height: 40px; border-radius: 10px; }
+    .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 700; color: var(--navy); }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+    .cal-dow { font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+    .cal-day { min-height: 42px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-weight: 600; color: var(--text); cursor: pointer; }
+    .cal-day:disabled { background: #EDF1F6; color: #9AA8BA; border-color: transparent; cursor: not-allowed; }
+    .cal-day.selected { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .slot { padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border); background: #fff; color: var(--navy); font-weight: 700; text-align: center; cursor: pointer; min-height: 48px; }
+    .slot small { display: block; font-size: 11px; font-weight: 600; color: var(--emerald); }
+    .slot.selected { background: var(--emerald); border-color: var(--emerald); color: #fff; }
+    .slot.selected small { color: #E6FFF5; }
+    .slot:disabled { background: #EDF1F6; border-color: transparent; color: #9AA8BA; cursor: not-allowed; }
+    .slot:disabled small { color: #C62828; opacity: 0.7; }
+    .status-box { padding: 20px; border-radius: 14px; font-weight: 700; text-align: center; }
+    .status-approved { background: #E3F7EF; color: #066343; }
+    .status-rejected { background: #FDECEA; color: var(--danger); }
+    .status-box p { margin: 8px 0 0; font-weight: 500; font-size: 14px; }
+    .error { color: var(--danger); font-size: 13px; margin-top: 8px; font-weight: 600; }
+    .pin-input { width: 100%; border: 1.5px solid var(--border); border-radius: 14px; padding: 14px; font-size: 22px; font-weight: 800; letter-spacing: 8px; text-align: center; background: #FFFFFF; color: var(--navy); outline: none; }
+    .pin-input:focus { border-color: var(--navy); }
+    .btn-unlock { background: var(--navy); color: #fff; width: 100%; margin-top: 12px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="loading" class="card" style="text-align:center;">Carregando orçamento...</div>
+    <div id="errorBox" class="card hidden"></div>
+    <div id="content" class="hidden">
+      <div class="card hero">
+        <div id="codeBadge" class="badge">ORC #0001</div>
+        <h1 id="bizName">Autônomo Pro</h1>
+        <p id="bizTrade"></p>
+      </div>
+
+      <!-- ETAPA 1: SENHA EXCLUSIVA DE 5 DÍGITOS -->
+      <div id="pinCard" class="card">
+        <h3 style="margin:0 0 6px;color:var(--navy);">Acesso protegido por senha</h3>
+        <p style="margin:0 0 14px;font-size:14px;color:var(--muted);">Digite a senha exclusiva de 5 dígitos enviada no WhatsApp para acessar somente este orçamento.</p>
+        <input id="pinInput" class="pin-input" type="tel" inputmode="numeric" maxlength="5" placeholder="00000" autocomplete="one-time-code" />
+        <div id="pinError" class="error hidden"></div>
+        <button class="btn-unlock" id="btnUnlock">Acessar orçamento</button>
+      </div>
+
+      <!-- ETAPA 2: DESCRIÇÃO DO ORÇAMENTO E ACEITAR / REJEITAR -->
+      <div id="detailsStep" class="hidden">
+        <div class="card">
+          <div class="label">Cliente</div>
+          <div id="clientName" style="font-weight:700;font-size:16px;"></div>
+          <div class="label">Serviço</div>
+          <div id="serviceType" style="font-weight:600;"></div>
+          <div id="descWrap" class="hidden">
+            <div class="label">Descrição</div>
+            <div id="description" style="font-size:14px;"></div>
+          </div>
+          <div id="matWrap" class="hidden">
+            <div class="label">Materiais</div>
+            <div id="materials" class="materials"></div>
+          </div>
+          <div class="row" style="margin-top:10px;"><span>Mão de obra</span><strong id="laborValue"></strong></div>
+          <div id="matTotalRow" class="row hidden"><span>Materiais</span><strong id="materialsTotal"></strong></div>
+          <div id="travelRow" class="row hidden"><span>Deslocamento</span><strong id="travelFee"></strong></div>
+          <div class="row total"><span>Total</span><span id="totalValue"></span></div>
+          <div id="termRow" class="row hidden"><span>Prazo</span><strong id="execTerm"></strong></div>
+          <div id="warrantyRow" class="row hidden"><span>Garantia</span><strong id="warranty"></strong></div>
+        </div>
+
+        <div id="actionCard" class="card hidden">
+          <div class="actions">
+            <button class="btn-reject" id="btnReject">Rejeitar</button>
+            <button class="btn-approve" id="btnApprove">Aceitar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ETAPA 3: PÁGINA DE AGENDAMENTO (DIA E HORÁRIO) -->
+      <div id="scheduleCard" class="card hidden">
+        <h3 style="margin:0 0 6px;color:var(--navy);">Agendar execução do serviço</h3>
+        <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">Escolha o dia e um horário livre abaixo para confirmar.</p>
+        <div class="cal-header">
+          <button class="btn-nav" id="prevMonth">&lt;</button>
+          <span id="monthLabel"></span>
+          <button class="btn-nav" id="nextMonth">&gt;</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="label" style="margin-top:14px;" id="slotsTitle">Horários disponíveis</div>
+        <div class="slots" id="slotsGrid"></div>
+        <div id="schedError" class="error hidden"></div>
+        <button class="btn-confirm" id="btnConfirmSchedule">Confirmar agendamento</button>
+        <button class="btn-back" id="btnBackToDetails">Voltar para a descrição</button>
+      </div>
+
+      <!-- ETAPA FINAL: CONFIRMAÇÃO / ENCERRAMENTO -->
+      <div id="statusApproved" class="card status-box status-approved hidden"></div>
+      <div id="statusRejected" class="card status-box status-rejected hidden">
+        Orçamento recusado.
+        <p>Sua resposta foi registrada. Você já pode fechar esta página.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PROJECT_ID = "gen-lang-client-0704550382";
+    const DATABASE_ID = "ai-studio-android-autnomop-e56eb805-e948-4293-81a1-68616b1abab3";
+    const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
+
+    let docData = null;
+    let verifiedPin = "";
+    let selectedDate = "";
+    let selectedTime = "";
+    let viewYear = new Date().getFullYear();
+    let viewMonth = new Date().getMonth();
+
+    async function sha256Hex(text) {
+      const data = new TextEncoder().encode(text);
+      const buf = await crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    const getStr = (f, k) => f[k]?.stringValue || "";
+    const getNum = (f, k) => Number(f[k]?.doubleValue ?? f[k]?.integerValue ?? 0);
+    const getArr = (f, k) => (f[k]?.arrayValue?.values || []).map(v => v.stringValue ?? Number(v.integerValue));
+    const pad = (n) => String(n).padStart(2, "0");
+    const fmtDate = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    const calDow = (d) => d.getDay() + 1;
+
+    function showError(msg) {
+      document.getElementById("loading").classList.add("hidden");
+      const box = document.getElementById("errorBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
+    function generateSlots(startH, endH, intervalMin) {
+      const step = Math.max(30, Math.min(120, intervalMin || 60));
+      const res = [];
+      for (let m = startH * 60; m < endH * 60; m += step) {
+        res.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+      }
+      return res;
+    }
+
+    function renderCalendar() {
+      const monthNames = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+      document.getElementById("monthLabel").textContent = `${monthNames[viewMonth]} de ${viewYear}`;
+      const grid = document.getElementById("calGrid");
+      grid.innerHTML = "";
+      ["D","S","T","Q","Q","S","S"].forEach(l => {
+        const el = document.createElement("div");
+        el.className = "cal-dow";
+        el.textContent = l;
+        grid.appendChild(el);
+      });
+      const first = new Date(viewYear, viewMonth, 1);
+      const maxDay = new Date(viewYear, viewMonth + 1, 0).getDate();
+      for (let i = 0; i < first.getDay(); i++) grid.appendChild(document.createElement("div"));
+      for (let day = 1; day <= maxDay; day++) {
+        const d = new Date(viewYear, viewMonth, day);
+        const dateBr = fmtDate(d);
+        const allowed = docData.workDays.includes(calDow(d));
+        const btn = document.createElement("button");
+        btn.className = "cal-day" + (dateBr === selectedDate ? " selected" : "");
+        btn.textContent = day;
+        btn.disabled = !allowed;
+        btn.onclick = () => {
+          selectedDate = dateBr;
+          selectedTime = "";
+          renderCalendar();
+          renderSlots();
+        };
+        grid.appendChild(btn);
+      }
+    }
+
+    function renderSlots() {
+      const title = document.getElementById("slotsTitle");
+      const grid = document.getElementById("slotsGrid");
+      grid.innerHTML = "";
+      if (!selectedDate) {
+        title.textContent = "Selecione um dia disponível acima";
+        return;
+      }
+      title.textContent = `Horários para ${selectedDate}`;
+      const slots = generateSlots(docData.startHour, docData.endHour, docData.slotIntervalMinutes);
+      slots.forEach(time => {
+        const booked = docData.bookedSlots.includes(`${selectedDate}_${time}`);
+        const btn = document.createElement("button");
+        btn.className = "slot" + (time === selectedTime && !booked ? " selected" : "");
+        btn.disabled = booked;
+        btn.innerHTML = `${time}<small>${booked ? "Ocupado" : (time === selectedTime ? "Escolhido" : "Livre")}</small>`;
+        btn.onclick = () => {
+          selectedTime = time;
+          document.getElementById("schedError").classList.add("hidden");
+          renderSlots();
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function showApprovedBox(date, time) {
+      document.getElementById("detailsStep").classList.add("hidden");
+      document.getElementById("scheduleCard").classList.add("hidden");
+      const box = document.getElementById("statusApproved");
+      box.innerHTML = `Aprovação confirmada!<p>Execução agendada para <strong>${date}</strong> às <strong>${time}</strong>.<br>Você já pode fechar esta página.</p>`;
+      box.classList.remove("hidden");
+    }
+
+    async function patchQuote(fields, maskPaths) {
+      const docName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+      const fieldTransforms = [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }];
+      const body = {
+        writes: [{
+          update: {
+            name: docName,
+            fields: Object.fromEntries(Object.entries(fields).filter(([k]) => k !== "updatedAt")),
+          },
+          updateMask: {
+            fieldPaths: maskPaths.filter(p => p !== "updatedAt"),
+          },
+          updateTransforms: fieldTransforms,
+        }],
+      };
+      const res = await fetch(`${BASE_URL}:commit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error("Não foi possível registrar sua resposta. O horário pode já estar ocupado ou a senha está inválida.");
+    }
+
+    async function init() {
+      if (!token) { showError("Link inválido: token do orçamento não informado."); return; }
+      try {
+        const res = await fetch(`${BASE_URL}/publicQuotes/${encodeURIComponent(token)}`);
+        if (!res.ok) { showError("Orçamento não encontrado ou link expirado."); return; }
+        const json = await res.json();
+        const f = json.fields || {};
+        docData = {
+          status: getStr(f, "status"),
+          scheduledDate: getStr(f, "scheduledDate"),
+          scheduledTime: getStr(f, "scheduledTime"),
+          workDays: getArr(f, "workDays").length ? getArr(f, "workDays") : [2,3,4,5,6,7,1],
+          startHour: getNum(f, "startHour") || 8,
+          endHour: getNum(f, "endHour") || 18,
+          slotIntervalMinutes: getNum(f, "slotIntervalMinutes") || 60,
+          bookedSlots: getArr(f, "bookedSlots"),
+          accessCodeHash: getStr(f, "accessCodeHash").toLowerCase(),
+        };
+
+        document.getElementById("codeBadge").textContent = `ORC #${String(getNum(f, "quoteNumber")).padStart(4, "0")}`;
+        document.getElementById("bizName").textContent = getStr(f, "businessName") || "Autônomo Pro";
+        document.getElementById("bizTrade").textContent = getStr(f, "businessTrade");
+        document.getElementById("clientName").textContent = getStr(f, "clientName");
+        document.getElementById("serviceType").textContent = getStr(f, "serviceType");
+
+        const desc = getStr(f, "description");
+        if (desc) { document.getElementById("description").textContent = desc; document.getElementById("descWrap").classList.remove("hidden"); }
+        const mat = getStr(f, "materials");
+        if (mat) { document.getElementById("materials").textContent = mat; document.getElementById("matWrap").classList.remove("hidden"); }
+
+        document.getElementById("laborValue").textContent = brl(getNum(f, "laborValue"));
+        const matTot = getNum(f, "materialsTotal");
+        if (matTot > 0) { document.getElementById("materialsTotal").textContent = brl(matTot); document.getElementById("matTotalRow").classList.remove("hidden"); }
+        const trav = getNum(f, "travelFee");
+        if (trav > 0) { document.getElementById("travelFee").textContent = brl(trav); document.getElementById("travelRow").classList.remove("hidden"); }
+        document.getElementById("totalValue").textContent = brl(getNum(f, "totalValue"));
+        const term = getStr(f, "executionTerm");
+        if (term) { document.getElementById("execTerm").textContent = term; document.getElementById("termRow").classList.remove("hidden"); }
+        const war = getStr(f, "warranty");
+        if (war) { document.getElementById("warranty").textContent = war; document.getElementById("warrantyRow").classList.remove("hidden"); }
+
+        document.getElementById("loading").classList.add("hidden");
+        document.getElementById("content").classList.remove("hidden");
+      } catch (e) {
+        showError("Erro ao carregar os dados do orçamento.");
+      }
+    }
+
+    document.getElementById("pinInput").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
+      document.getElementById("pinError").classList.add("hidden");
+    });
+
+    document.getElementById("btnUnlock").onclick = async () => {
+      const pinErr = document.getElementById("pinError");
+      const pin = document.getElementById("pinInput").value.trim();
+      if (!/^\d{5}$/.test(pin)) {
+        pinErr.textContent = "Digite os 5 dígitos da senha.";
+        pinErr.classList.remove("hidden");
+        return;
+      }
+      if (!docData || !docData.accessCodeHash) {
+        pinErr.textContent = "Este orçamento ainda não possui senha configurada. Peça um novo link ao profissional.";
+        pinErr.classList.remove("hidden");
+        return;
+      }
+      const computed = await sha256Hex(`${token}:${pin}`);
+      if (computed !== docData.accessCodeHash) {
+        pinErr.textContent = "Senha incorreta para este orçamento. Cada cliente possui uma senha exclusiva.";
+        pinErr.classList.remove("hidden");
+        return;
+      }
+      verifiedPin = pin;
+      document.getElementById("pinCard").classList.add("hidden");
+
+      if (docData.status === "APPROVED") {
+        showApprovedBox(docData.scheduledDate, docData.scheduledTime);
+      } else if (docData.status === "REJECTED") {
+        document.getElementById("statusRejected").classList.remove("hidden");
+      } else {
+        document.getElementById("detailsStep").classList.remove("hidden");
+        document.getElementById("actionCard").classList.remove("hidden");
+      }
+    };
+
+    document.getElementById("prevMonth").onclick = () => { if (--viewMonth < 0) { viewMonth = 11; viewYear--; } renderCalendar(); };
+    document.getElementById("nextMonth").onclick = () => { if (++viewMonth > 11) { viewMonth = 0; viewYear++; } renderCalendar(); };
+
+    document.getElementById("btnApprove").onclick = () => {
+      document.getElementById("detailsStep").classList.add("hidden");
+      document.getElementById("scheduleCard").classList.remove("hidden");
+      if (!selectedDate) {
+        const today = new Date();
+        if (docData.workDays.includes(calDow(today))) selectedDate = fmtDate(today);
+      }
+      renderCalendar();
+      renderSlots();
+    };
+
+    document.getElementById("btnBackToDetails").onclick = () => {
+      document.getElementById("scheduleCard").classList.add("hidden");
+      document.getElementById("detailsStep").classList.remove("hidden");
+    };
+
+    document.getElementById("btnReject").onclick = async () => {
+      try {
+        await patchQuote({
+          status: { stringValue: "REJECTED" },
+          accessCodeAttempt: { stringValue: verifiedPin },
+          updatedAt: { timestampValue: new Date().toISOString() },
+        }, ["status", "accessCodeAttempt", "updatedAt"]);
+        document.getElementById("detailsStep").classList.add("hidden");
+        document.getElementById("scheduleCard").classList.add("hidden");
+        document.getElementById("statusRejected").classList.remove("hidden");
+      } catch (e) {
+        showError(e.message);
+      }
+    };
+
+    document.getElementById("btnConfirmSchedule").onclick = async () => {
+      const err = document.getElementById("schedError");
+      if (!selectedDate || !selectedTime) {
+        err.textContent = "Selecione um dia e um horário livre.";
+        err.classList.remove("hidden");
+        return;
+      }
+      const btn = document.getElementById("btnConfirmSchedule");
+      btn.disabled = true;
+      btn.textContent = "Confirmando...";
+      try {
+        await patchQuote({
+          status: { stringValue: "APPROVED" },
+          scheduledDate: { stringValue: selectedDate },
+          scheduledTime: { stringValue: selectedTime },
+          accessCodeAttempt: { stringValue: verifiedPin },
+          updatedAt: { timestampValue: new Date().toISOString() },
+        }, ["status", "scheduledDate", "scheduledTime", "accessCodeAttempt", "updatedAt"]);
+        showApprovedBox(selectedDate, selectedTime);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Confirmar agendamento";
+        err.textContent = e.message;
+        err.classList.remove("hidden");
+      }
+    };
+
+    init();
+  </script>
+</body>
+</html>
