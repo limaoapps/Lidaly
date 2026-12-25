@@ -180,6 +180,20 @@
         "bookedSlots": { "type": "array", "description": "Horários já ocupados (dd/MM/yyyy_HH:mm)" },
         "accessCodeHash": { "type": "string", "description": "Hash SHA-256 de token:senha para validar acesso por sessão sem expor a senha em texto puro" },
         "accessCodeAttempt": { "type": "string", "description": "Tentativa de senha de 5 dígitos validada pelas regras de segurança" },
+        "advancePaymentPercent": { "type": "integer", "description": "Percentual de sinal escolhido pelo cliente (0 a 100)" },
+        "advancePaymentAmount": { "type": "number", "description": "Valor do sinal calculado em R$" },
+        "advancePaymentMethod": { "type": "string", "description": "Forma de pagamento do sinal" },
+        "advanceReceiptStatus": { "type": "string", "enum": ["", "PENDING_REVIEW", "CONFIRMED", "REJECTED"], "description": "Status de conferência do comprovante de sinal" },
+        "advanceReceiptName": { "type": "string", "description": "Nome do arquivo de comprovante enviado" },
+        "advanceReceiptMime": { "type": "string", "description": "MIME type do comprovante enviado" },
+        "completedAtMillis": { "type": "integer", "description": "Epoch millis de conclusão da OS para liberação da garantia após 24h" },
+        "paidAmount": { "type": "number", "description": "Total já confirmado na OS" },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PARTIAL", "RECEIVED"], "description": "Situação financeira espelhada da OS" },
+        "finalPaymentMethod": { "type": "string", "description": "Forma de pagamento do saldo restante" },
+        "finalPaymentAmount": { "type": "number", "description": "Valor do saldo restante informado pelo cliente" },
+        "finalReceiptStatus": { "type": "string", "enum": ["", "PENDING_REVIEW", "CONFIRMED", "REJECTED"], "description": "Status de conferência do comprovante do saldo restante" },
+        "finalReceiptName": { "type": "string", "description": "Nome do arquivo de comprovante do restante" },
+        "finalReceiptMime": { "type": "string", "description": "MIME type do comprovante do restante" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp de atualização" }
       },
       "required": ["ownerUid", "quoteId", "quoteNumber", "clientName", "serviceType", "totalValue", "status", "workDays", "startHour", "endHour", "slotIntervalMinutes", "bookedSlots", "accessCodeHash", "updatedAt"]
@@ -202,10 +216,25 @@
         "closedValue": { "type": "number", "description": "Valor fechado" },
         "scheduledDate": { "type": "string", "description": "Data agendada dd/MM/yyyy" },
         "completedDate": { "type": "string", "description": "Data de finalização dd/MM/yyyy" },
+        "completedAtMillis": { "type": "integer", "description": "Epoch millis de conclusão da OS" },
         "yearMonth": { "type": "string", "description": "Competência yyyy-MM" },
         "status": { "type": "string", "enum": ["SCHEDULED", "IN_PROGRESS", "WAITING_MATERIAL", "COMPLETED", "CANCELLED"], "description": "Status operacional da OS" },
-        "paymentStatus": { "type": "string", "enum": ["PENDING", "RECEIVED"], "description": "Situação financeira da OS" },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PARTIAL", "RECEIVED"], "description": "Situação financeira da OS" },
+        "paidAmount": { "type": "number", "description": "Valor efetivamente recebido e conferido" },
         "paymentDate": { "type": "string", "description": "Data do recebimento dd/MM/yyyy" },
+        "advancePaymentPercent": { "type": "integer", "description": "Percentual de sinal informado pelo cliente" },
+        "advancePaymentAmount": { "type": "number", "description": "Valor do sinal informado pelo cliente" },
+        "advancePaymentMethod": { "type": "string", "description": "Forma de pagamento do sinal" },
+        "advanceReceiptStatus": { "type": "string", "enum": ["", "PENDING_REVIEW", "CONFIRMED", "REJECTED"], "description": "Status de conferência do comprovante do sinal" },
+        "paymentReceiptPath": { "type": "string", "description": "Caminho local do comprovante anexado" },
+        "paymentReceiptName": { "type": "string", "description": "Nome do arquivo de comprovante" },
+        "paymentReceiptMime": { "type": "string", "description": "MIME type do comprovante" },
+        "finalPaymentMethod": { "type": "string", "description": "Forma de pagamento do saldo restante" },
+        "finalPaymentAmount": { "type": "number", "description": "Valor do saldo restante informado pelo cliente" },
+        "finalReceiptStatus": { "type": "string", "enum": ["", "PENDING_REVIEW", "CONFIRMED", "REJECTED"], "description": "Status de conferência do comprovante do restante" },
+        "finalReceiptPath": { "type": "string", "description": "Caminho local do comprovante do restante" },
+        "finalReceiptName": { "type": "string", "description": "Nome do arquivo de comprovante do restante" },
+        "finalReceiptMime": { "type": "string", "description": "MIME type do comprovante do restante" },
         "beforePhotoPaths": { "type": "array", "description": "Caminhos locais das fotos antes (máx 6)" },
         "afterPhotoPaths": { "type": "array", "description": "Caminhos locais das fotos depois (máx 6)" },
         "signaturePath": { "type": "string", "description": "Caminho local da assinatura PNG do cliente" },
@@ -253,6 +282,9 @@
     "/publicQuotes/{token}": {
       "schema": { "$ref": "#/entities/PublicQuote" },
       "description": "Página pública de orçamento protegida por token secreto para aprovação e agendamento pelo cliente"
+    },
+    "/publicQuotes/{token}/advanceReceipts/{receiptId}": {
+      "description": "Comprovante de pagamento de sinal enviado pelo cliente (imagem ou PDF) aguardando conferência do profissional"
     }
   }
 }

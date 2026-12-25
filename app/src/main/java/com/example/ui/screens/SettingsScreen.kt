@@ -15,9 +15,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +37,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,7 +51,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.AppPreferences
 import com.example.data.AppSettings
 import com.example.data.ThemeMode
 import com.example.ui.components.appTextFieldColors
@@ -56,6 +66,8 @@ import com.example.util.BrazilUtils
 fun SettingsScreen(
     settings: AppSettings,
     userEmail: String?,
+    onOpenProfile: () -> Unit = {},
+    onThemeModeChange: (ThemeMode) -> Unit,
     onSave: (AppSettings) -> Unit,
 ) {
     var themeMode by remember(settings.themeMode) { mutableStateOf(settings.themeMode) }
@@ -68,7 +80,21 @@ fun SettingsScreen(
     var warrantyExpanded by remember { mutableStateOf(false) }
     var validityDays by remember(settings.quoteValidityDays) { mutableStateOf(settings.quoteValidityDays) }
     var completionMsg by remember(settings.completionMessage) { mutableStateOf(settings.completionMessage) }
-    var publicUrl by remember(settings.publicQuoteBaseUrl) { mutableStateOf(settings.publicQuoteBaseUrl) }
+    val publicUrl = settings.publicQuoteBaseUrl.ifBlank {
+        "https://gen-lang-client-0704550382.web.app/orcamento.html"
+    }
+    var waShowMaterialPrices by remember(settings.whatsappShowMaterialPrices) { mutableStateOf(settings.whatsappShowMaterialPrices) }
+    var waShowTravelFee by remember(settings.whatsappShowTravelFee) { mutableStateOf(settings.whatsappShowTravelFee) }
+    var currentPinInput by remember { mutableStateOf("") }
+    var newPinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+
+    var appLockEnabled by remember(settings.appLockEnabled) { mutableStateOf(settings.appLockEnabled) }
+    var currentAccessPin by remember { mutableStateOf("") }
+    var newAccessPin by remember { mutableStateOf("") }
+    var confirmAccessPin by remember { mutableStateOf("") }
+    var accessPinError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -89,7 +115,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = NavyPrimary)
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Aparência",
@@ -109,12 +135,51 @@ fun SettingsScreen(
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = themeMode == mode,
-                            onClick = { themeMode = mode },
+                            onClick = {
+                                themeMode = mode
+                                onThemeModeChange(mode)
+                            },
                             label = { Text(mode.label) },
                             modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}"),
                         )
                     }
                 }
+            }
+        }
+
+        // Company / installer data shortcut card
+        Surface(
+            onClick = onOpenProfile,
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_open_profile_card"),
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Business, contentDescription = null, tint = EmeraldSecondary)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Dados da empresa / instalador",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Nome, CPF/CNPJ, WhatsApp, endereço e logo usados nos PDFs",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Abrir perfil",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -208,19 +273,348 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
-                    value = publicUrl,
-                    onValueChange = { publicUrl = it },
-                    label = { Text("URL pública de aprovação de orçamento") },
-                    placeholder = { Text("https://seusite.web.app/orcamento.html") },
-                    supportingText = {
-                        Text("Para o link abrir no navegador, publique a pasta public/ no Firebase Hosting (firebase login && firebase deploy --only hosting) ou informe sua URL hospedada.")
-                    },
-                    colors = appTextFieldColors(),
-                    singleLine = true,
+                // Read-only protected public approval URL info
+                Surface(
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_public_url_readonly"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "URL pública de aprovação (somente leitura)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Protegido contra edição",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            text = publicUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Este endereço fica bloqueado contra edição para evitar alterações acidentais no link enviado aos clientes.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // WhatsApp message visibility defaults card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, tint = EmeraldSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Mensagem do WhatsApp (padrão)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    text = "Defina o padrão ao enviar orçamentos. Você também pode alterar na hora de enviar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Mostrar valores dos materiais", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("A lista de materiais sempre vai na mensagem.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = waShowMaterialPrices,
+                        onCheckedChange = { waShowMaterialPrices = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = EmeraldSecondary),
+                        modifier = Modifier.testTag("settings_wa_show_material_prices"),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Mostrar deslocamento", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Se desativado, oculta a linha mas mantém o valor total.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = waShowTravelFee,
+                        onCheckedChange = { waShowTravelFee = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = EmeraldSecondary),
+                        modifier = Modifier.testTag("settings_wa_show_travel_fee"),
+                    )
+                }
+            }
+        }
+
+        // Delete protection password card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Proteção de exclusão",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (settings.deletePassword == AppPreferences.DEFAULT_DELETE_PASSWORD) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                    ) {
+                        Text(
+                            text = if (settings.deletePassword == AppPreferences.DEFAULT_DELETE_PASSWORD) {
+                                "Padrão: 1234"
+                            } else {
+                                "Personalizada"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (settings.deletePassword == AppPreferences.DEFAULT_DELETE_PASSWORD) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                EmeraldSecondary
+                            },
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Senha de 4 dígitos exigida para confirmar qualquer exclusão no sistema (OS, orçamentos, clientes, agenda, visitas, catálogo, despesas, fotos e comprovantes). Deixe em branco para manter a senha atual.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = currentPinInput,
+                    onValueChange = {
+                        currentPinInput = it.filter(Char::isDigit).take(4)
+                        pinError = null
+                    },
+                    label = { Text("Senha atual (4 dígitos)") },
+                    placeholder = { Text("••••") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    colors = appTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_current_delete_pin"),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newPinInput,
+                        onValueChange = {
+                            newPinInput = it.filter(Char::isDigit).take(4)
+                            pinError = null
+                        },
+                        label = { Text("Nova senha") },
+                        placeholder = { Text("4 dígitos") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_new_delete_pin"),
+                    )
+                    OutlinedTextField(
+                        value = confirmPinInput,
+                        onValueChange = {
+                            confirmPinInput = it.filter(Char::isDigit).take(4)
+                            pinError = null
+                        },
+                        label = { Text("Confirmar") },
+                        placeholder = { Text("4 dígitos") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_confirm_delete_pin"),
+                    )
+                }
+                pinError?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        // App access PIN lock card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val hasAccessPin = settings.appLockPinHash.isNotBlank()
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = EmeraldSecondary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Senha de acesso ao app",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Switch(
+                        checked = appLockEnabled,
+                        onCheckedChange = { enabled ->
+                            appLockEnabled = enabled
+                            accessPinError = null
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = EmeraldSecondary),
+                        modifier = Modifier.testTag("settings_app_lock_switch"),
+                    )
+                }
+                Text(
+                    text = if (hasAccessPin) {
+                        "Exige uma senha de 4 dígitos ao abrir o app. Deixe os campos em branco para manter a senha atual."
+                    } else {
+                        "Crie uma senha de 4 dígitos para bloquear a abertura do app e proteger seus dados."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (hasAccessPin) {
+                    OutlinedTextField(
+                        value = currentAccessPin,
+                        onValueChange = {
+                            currentAccessPin = it.filter(Char::isDigit).take(4)
+                            accessPinError = null
+                        },
+                        label = { Text("Senha de acesso atual") },
+                        placeholder = { Text("••••") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_current_access_pin"),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newAccessPin,
+                        onValueChange = {
+                            newAccessPin = it.filter(Char::isDigit).take(4)
+                            accessPinError = null
+                        },
+                        label = { Text(if (hasAccessPin) "Nova senha" else "Criar senha") },
+                        placeholder = { Text("4 dígitos") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_new_access_pin"),
+                    )
+                    OutlinedTextField(
+                        value = confirmAccessPin,
+                        onValueChange = {
+                            confirmAccessPin = it.filter(Char::isDigit).take(4)
+                            accessPinError = null
+                        },
+                        label = { Text("Confirmar") },
+                        placeholder = { Text("4 dígitos") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_confirm_access_pin"),
+                    )
+                }
+                accessPinError?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
@@ -259,8 +653,62 @@ fun SettingsScreen(
 
         Button(
             onClick = {
+                val wantsPinChange = currentPinInput.isNotEmpty() || newPinInput.isNotEmpty() || confirmPinInput.isNotEmpty()
+                val updatedDeletePassword = if (wantsPinChange) {
+                    when {
+                        currentPinInput != settings.deletePassword -> {
+                            pinError = "A senha atual está incorreta."
+                            return@Button
+                        }
+                        newPinInput.length != 4 -> {
+                            pinError = "A nova senha deve ter exatamente 4 dígitos."
+                            return@Button
+                        }
+                        newPinInput != confirmPinInput -> {
+                            pinError = "A confirmação não confere com a nova senha."
+                            return@Button
+                        }
+                        else -> newPinInput
+                    }
+                } else {
+                    settings.deletePassword
+                }
+                val wantsAccessPinChange = currentAccessPin.isNotEmpty() || newAccessPin.isNotEmpty() || confirmAccessPin.isNotEmpty()
+                val hasAccessPin = settings.appLockPinHash.isNotBlank()
+                val updatedAccessPinHash = when {
+                    wantsAccessPinChange -> {
+                        if (hasAccessPin && AppPreferences.hashAppLockPin(currentAccessPin) != settings.appLockPinHash) {
+                            accessPinError = "A senha de acesso atual está incorreta."
+                            return@Button
+                        }
+                        if (newAccessPin.length != 4) {
+                            accessPinError = "A nova senha de acesso deve ter exatamente 4 dígitos."
+                            return@Button
+                        }
+                        if (newAccessPin != confirmAccessPin) {
+                            accessPinError = "A confirmação não confere com a nova senha de acesso."
+                            return@Button
+                        }
+                        AppPreferences.hashAppLockPin(newAccessPin)
+                    }
+                    appLockEnabled && !hasAccessPin -> {
+                        accessPinError = "Defina uma senha de 4 dígitos para ativar o bloqueio do app."
+                        return@Button
+                    }
+                    else -> settings.appLockPinHash
+                }
+                val finalLockEnabled = if (wantsAccessPinChange) true else (appLockEnabled && updatedAccessPinHash.isNotBlank())
+
+                currentPinInput = ""
+                newPinInput = ""
+                confirmPinInput = ""
+                pinError = null
+                currentAccessPin = ""
+                newAccessPin = ""
+                confirmAccessPin = ""
+                accessPinError = null
                 onSave(
-                    AppSettings(
+                    settings.copy(
                         themeMode = themeMode,
                         defaultExecutionTerm = executionTerm.trim().ifBlank { "2 dias úteis" },
                         defaultWarranty = warranty,
@@ -271,10 +719,19 @@ fun SettingsScreen(
                         publicQuoteBaseUrl = publicUrl.trim().ifBlank {
                             "https://gen-lang-client-0704550382.web.app/orcamento.html"
                         },
+                        deletePassword = updatedDeletePassword,
+                        whatsappShowMaterialPrices = waShowMaterialPrices,
+                        whatsappShowTravelFee = waShowTravelFee,
+                        whatsappShowLaborValue = true,
+                        appLockEnabled = finalLockEnabled,
+                        appLockPinHash = updatedAccessPinHash,
                     )
                 )
             },
-            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = EmeraldSecondary,
+                contentColor = Color.White,
+            ),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()

@@ -48,11 +48,24 @@ enum class WorkOrderStatus(val label: String) {
 
 enum class PaymentStatus(val label: String) {
     PENDING("A receber"),
+    PARTIAL("Parcial"),
     RECEIVED("Recebido");
 
     companion object {
         fun fromRaw(raw: String?): PaymentStatus =
             entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class AdvanceReceiptStatus(val label: String) {
+    NONE(""),
+    PENDING_REVIEW("Conferir sinal"),
+    CONFIRMED("Sinal confirmado"),
+    REJECTED("Comprovante recusado");
+
+    companion object {
+        fun fromRaw(raw: String?): AdvanceReceiptStatus =
+            entries.firstOrNull { it.name == raw } ?: NONE
     }
 }
 
@@ -77,7 +90,13 @@ data class UserProfile(
     val trade: String = "Prestador de Serviços",
     val document: String = "",
     val phone: String = "",
+    val address: String = "",
+    val pixKey: String = "",
+    val pixKeyType: String = "",
     val plan: String = PlanType.FREE.name,
+    val subscriptionEmail: String = "",
+    val subscriptionExpiresAt: String = "", // ISO yyyy-MM-dd
+    val trialUsed: Boolean = false,
     val logoPath: String? = null,
     val nextOsNumber: Long = 1L,
     val nextQuoteNumber: Long = 1L,
@@ -85,7 +104,47 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val planType: PlanType get() = PlanType.fromRaw(plan)
-    val isPro: Boolean get() = planType == PlanType.PRO
+    val subscriptionExpired: Boolean
+        get() {
+            if (subscriptionExpiresAt.isBlank()) return false
+            return try {
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { isLenient = false }
+                val exp = fmt.parse(subscriptionExpiresAt.trim()) ?: return false
+                val endCal = java.util.Calendar.getInstance().apply {
+                    time = exp
+                    set(java.util.Calendar.HOUR_OF_DAY, 23)
+                    set(java.util.Calendar.MINUTE, 59)
+                    set(java.util.Calendar.SECOND, 59)
+                }
+                System.currentTimeMillis() > endCal.timeInMillis
+            } catch (_: Exception) {
+                false
+            }
+        }
+    val isPro: Boolean get() = planType == PlanType.PRO && !subscriptionExpired
+    val subscriptionExpiresBr: String
+        get() {
+            val parts = subscriptionExpiresAt.trim().split("-")
+            return if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else subscriptionExpiresAt
+        }
+    val subscriptionRemainingDays: Int
+        get() {
+            if (subscriptionExpiresAt.isBlank()) return -1
+            return try {
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { isLenient = false }
+                val exp = fmt.parse(subscriptionExpiresAt.trim()) ?: return -1
+                val today = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                val diff = exp.time - today.timeInMillis
+                (diff / 86_400_000L).toInt().coerceAtLeast(0)
+            } catch (_: Exception) {
+                -1
+            }
+        }
 }
 
 @Keep
@@ -102,6 +161,8 @@ data class Client(
     val neighborhood: String = "",
     val city: String = "",
     val state: String = "",
+    val email: String = "",
+    val photoPath: String? = null,
     val notes: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -153,6 +214,8 @@ data class TechVisit(
     val scheduledTime: String = "",
     val visitFee: Double = 0.0,
     val notes: String? = null,
+    val findings: String? = null,
+    val actionsTaken: String? = null,
     val status: String = TechVisitStatus.SCHEDULED.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -288,10 +351,52 @@ data class PublicQuote(
     val slotIntervalMinutes: Int = 60,
     val bookedSlots: List<String> = emptyList(),
     val accessCodeHash: String = "",
+    val showMaterialPrices: Boolean = true,
+    val showTravelFee: Boolean = true,
+    val showLaborValue: Boolean = true,
+    val workOrderStatus: String? = null,
+    val completedDate: String? = null,
+    val completedAtMillis: Long = 0L,
+    val warrantyExpiresAt: String? = null,
+    val rescheduleUnlocked: Boolean = false,
+    val warrantyClaimStatus: String? = null,
+    val warrantyClaimId: String? = null,
+    val warrantyClaimDescription: String? = null,
+    val warrantyClaimDate: String? = null,
+    val warrantyClaimPhotoCount: Int = 0,
+    val businessPixKey: String = "",
+    val businessPixKeyType: String = "",
+    val advancePaymentPercent: Int = 0,
+    val advancePaymentAmount: Double = 0.0,
+    val advancePaymentMethod: String = "",
+    val advanceReceiptStatus: String = "",
+    val advanceReceiptName: String = "",
+    val advanceReceiptMime: String = "",
+    val paidAmount: Double = 0.0,
+    val paymentStatus: String = PaymentStatus.PENDING.name,
+    val finalPaymentMethod: String = "",
+    val finalPaymentAmount: Double = 0.0,
+    val finalReceiptStatus: String = "",
+    val finalReceiptName: String = "",
+    val finalReceiptMime: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val statusEnum: QuoteStatus get() = QuoteStatus.fromRaw(status)
     val displayCode: String get() = "ORC #${quoteNumber.toString().padStart(4, '0')}"
+    val hasActiveWarrantyClaim: Boolean
+        get() = warrantyClaimStatus == "OPEN" || warrantyClaimStatus == "IN_PROGRESS"
+    val advanceReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(advanceReceiptStatus)
+    val finalReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(finalReceiptStatus)
+}
+
+enum class WorkOrderServiceMode(val label: String) {
+    PREVENTIVE("Preventiva / Manutenção"),
+    INSTALLATION("Instalação Nova");
+
+    companion object {
+        fun fromRaw(raw: String?): WorkOrderServiceMode =
+            entries.firstOrNull { it.name == raw } ?: PREVENTIVE
+    }
 }
 
 @Keep
@@ -312,20 +417,77 @@ data class WorkOrder(
     val scheduledDate: String = "",
     val scheduledTime: String? = null,
     val completedDate: String? = null,
+    val completedAtMillis: Long = 0L,
+    val warrantyExpiresAt: String? = null,
     val yearMonth: String = "",
     val status: String = WorkOrderStatus.SCHEDULED.name,
     val paymentStatus: String = PaymentStatus.PENDING.name,
+    val paidAmount: Double = 0.0,
     val paymentDate: String? = null,
+    val advancePaymentPercent: Int = 0,
+    val advancePaymentAmount: Double = 0.0,
+    val advancePaymentMethod: String? = null,
+    val advanceReceiptStatus: String = "",
+    val paymentReceiptPath: String? = null,
+    val paymentReceiptName: String? = null,
+    val paymentReceiptMime: String? = null,
+    val finalPaymentMethod: String? = null,
+    val finalPaymentAmount: Double = 0.0,
+    val finalReceiptStatus: String = "",
+    val finalReceiptPath: String? = null,
+    val finalReceiptName: String? = null,
+    val finalReceiptMime: String? = null,
+    val serviceMode: String = WorkOrderServiceMode.PREVENTIVE.name,
     val beforePhotoPaths: List<String> = emptyList(),
     val afterPhotoPaths: List<String> = emptyList(),
     val signaturePath: String? = null,
     val signatureUnavailableReason: String? = null,
     val finalNotes: String? = null,
+    val nextMaintenanceDate: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val statusEnum: WorkOrderStatus get() = WorkOrderStatus.fromRaw(status)
     val paymentEnum: PaymentStatus get() = PaymentStatus.fromRaw(paymentStatus)
+    val advanceReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(advanceReceiptStatus)
+    val finalReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(finalReceiptStatus)
+    val serviceModeEnum: WorkOrderServiceMode get() = WorkOrderServiceMode.fromRaw(serviceMode)
+    val effectivePaidAmount: Double
+        get() = when {
+            paymentEnum == PaymentStatus.RECEIVED && paidAmount <= 0.0 -> closedValue.coerceAtLeast(0.0)
+            else -> paidAmount.coerceIn(0.0, closedValue.coerceAtLeast(0.0))
+        }
+    val remainingAmount: Double
+        get() = (closedValue - effectivePaidAmount).coerceAtLeast(0.0)
+}
+
+enum class ExpenseCategory(val label: String) {
+    FUEL("Combustível"),
+    MATERIAL("Material"),
+    TOOLS("Ferramentas"),
+    FOOD("Alimentação"),
+    OTHER("Outros");
+
+    companion object {
+        fun fromRaw(raw: String?): ExpenseCategory =
+            entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Expense(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val description: String = "",
+    val amount: Double = 0.0,
+    val category: String = ExpenseCategory.OTHER.name,
+    val dateBr: String = "",
+    val yearMonth: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val categoryEnum: ExpenseCategory get() = ExpenseCategory.fromRaw(category)
 }
 
 data class FinanceSummary(
@@ -336,4 +498,7 @@ data class FinanceSummary(
     val receivedTotal: Double,
     val toReceiveTotal: Double,
     val ordersInMonth: List<WorkOrder>,
+    val expensesTotal: Double = 0.0,
+    val netProfit: Double = receivedTotal,
+    val expensesInMonth: List<Expense> = emptyList(),
 )

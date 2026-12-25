@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,11 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,9 +60,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,23 +72,35 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.AppLockGuard
 import com.example.data.Client
 import com.example.data.ViaCepResponse
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ProtectedDeleteDialog
+import com.example.ui.components.SearchFilterBar
+import com.example.ui.components.SwipeDeleteHint
+import com.example.ui.components.SwipeToDeleteCardContainer
 import com.example.ui.components.appTextFieldColors
 import com.example.ui.theme.EmeraldSecondary
+import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.WhatsAppGreen
 import com.example.util.BrazilUtils
 import com.example.util.CepVisualTransformation
 import com.example.util.CpfVisualTransformation
+import com.example.util.FileStorageHelper
 import com.example.util.PhoneVisualTransformation
 import com.example.util.WhatsAppHelper
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun ClientsScreen(
     clients: List<Client>,
+    deletePassword: String,
+    serviceCountsByClientId: Map<String, Int> = emptyMap(),
     onAddClient: () -> Unit,
+    onOpenClientDetail: (Client) -> Unit,
     onEditClient: (Client) -> Unit,
     onDeleteClient: (Client) -> Unit,
 ) {
@@ -102,18 +125,16 @@ fun ClientsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Buscar por nome, CPF, telefone ou cidade") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    singleLine = true,
-                    colors = appTextFieldColors(),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("clients_search_input"),
+                SearchFilterBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Buscar por nome, CPF, telefone ou cidade",
+                    testTag = "clients_search_input",
                 )
+            }
+
+            if (filtered.isNotEmpty()) {
+                item { SwipeDeleteHint() }
             }
 
             if (filtered.isEmpty()) {
@@ -132,37 +153,86 @@ fun ClientsScreen(
                 }
             } else {
                 items(filtered, key = { it.id }) { client ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 1.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onEditClient(client) }
-                            .testTag("client_item_card"),
+                    SwipeToDeleteCardContainer(
+                        onSwipeToDelete = { deleteCandidate = client },
+                        testTag = "client_swipe_${client.id}",
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenClientDetail(client) }
+                                .testTag("client_item_card"),
+                        ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = client.fullName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val contactLine = buildString {
-                                        if (client.cpf.isNotBlank()) append("CPF: ${client.cpf}  •  ")
-                                        append(client.phone)
+                                val initials = remember(client.fullName) {
+                                    client.fullName
+                                        .trim()
+                                        .split(Regex("\\s+"))
+                                        .filter { it.isNotBlank() }
+                                        .take(2)
+                                        .joinToString("") { it.first().uppercase() }
+                                        .ifBlank { "C" }
+                                }
+                                val avatarFile = remember(client.photoPath) {
+                                    client.photoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                                }
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(NavyPrimary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (avatarFile != null) {
+                                            AsyncImage(
+                                                model = avatarFile,
+                                                contentDescription = "Foto de ${client.fullName}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Text(
+                                                text = initials,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
                                     }
-                                    Text(
-                                        text = contactLine,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = client.fullName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val contactLine = buildString {
+                                            if (client.cpf.isNotBlank()) {
+                                                append("${BrazilUtils.documentLabel(client.cpf)}: ${BrazilUtils.formatDocument(client.cpf)}  •  ")
+                                            }
+                                            append(BrazilUtils.formatPhone(client.phone).ifBlank { client.phone })
+                                        }
+                                        Text(
+                                            text = contactLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                                 Row {
                                     IconButton(
@@ -183,13 +253,6 @@ fun ClientsScreen(
                                     IconButton(onClick = { onEditClient(client) }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Editar cliente")
                                     }
-                                    IconButton(onClick = { deleteCandidate = client }) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = "Excluir cliente",
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
@@ -203,7 +266,7 @@ fun ClientsScreen(
                                 Spacer(Modifier.width(4.dp))
                                 val addrText = buildString {
                                     append(client.formattedAddress())
-                                    if (client.cep.isNotBlank()) append(" • CEP ${client.cep}")
+                                    if (client.cep.isNotBlank()) append(" • CEP ${BrazilUtils.formatCep(client.cep)}")
                                 }
                                 Text(
                                     text = addrText,
@@ -213,7 +276,31 @@ fun ClientsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            val svcCount = serviceCountsByClientId[client.id] ?: 0
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                ) {
+                                    Text(
+                                        text = when (svcCount) {
+                                            0 -> "Ver detalhes e histórico"
+                                            1 -> "1 registro no histórico • Toque para ver"
+                                            else -> "$svcCount registros no histórico • Toque para ver"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
+                    }
                     }
                 }
             }
@@ -233,24 +320,15 @@ fun ClientsScreen(
     }
 
     deleteCandidate?.let { client ->
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Excluir cliente?") },
-            text = { Text("Tem certeza que deseja remover ${client.fullName}?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteClient(client)
-                        deleteCandidate = null
-                    },
-                ) {
-                    Text("Excluir", color = MaterialTheme.colorScheme.error)
-                }
+        ProtectedDeleteDialog(
+            itemTitle = client.fullName,
+            itemDescription = "Deseja excluir o cliente ${client.fullName}?",
+            expectedPassword = deletePassword,
+            onConfirmDelete = {
+                onDeleteClient(client)
+                deleteCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") }
-            },
+            onDismiss = { deleteCandidate = null },
         )
     }
 }
@@ -259,18 +337,23 @@ fun ClientsScreen(
 fun ClientFormScreen(
     existingClient: Client?,
     isBusy: Boolean,
+    deletePassword: String = com.example.data.AppPreferences.DEFAULT_DELETE_PASSWORD,
     onLookupCep: suspend (String) -> Result<ViaCepResponse>,
     onSave: (Client) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val numberFocusRequester = remember { FocusRequester() }
 
     var fullName by remember(existingClient) { mutableStateOf(existingClient?.fullName.orEmpty()) }
     var cpfDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cpf.orEmpty())) }
     var phoneDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.phone.orEmpty())) }
+    var email by remember(existingClient) { mutableStateOf(existingClient?.email.orEmpty()) }
+    var photoPath by remember(existingClient) { mutableStateOf(existingClient?.photoPath) }
+    var pendingPhotoDelete by remember { mutableStateOf(false) }
     var cepDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cep.orEmpty())) }
     var street by remember(existingClient) { mutableStateOf(existingClient?.street.orEmpty()) }
     var number by remember(existingClient) { mutableStateOf(existingClient?.number.orEmpty()) }
@@ -278,6 +361,18 @@ fun ClientFormScreen(
     var city by remember(existingClient) { mutableStateOf(existingClient?.city.orEmpty()) }
     var state by remember(existingClient) { mutableStateOf(existingClient?.state.orEmpty()) }
     var notes by remember(existingClient) { mutableStateOf(existingClient?.notes.orEmpty()) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        AppLockGuard.clear()
+        if (uri != null) {
+            scope.launch {
+                FileStorageHelper.copyImageToPrivateStorage(context, uri, "client_photos")
+                    .onSuccess { path -> photoPath = path }
+            }
+        }
+    }
 
     var isSearchingCep by remember { mutableStateOf(false) }
     var cepError by remember { mutableStateOf<String?>(null) }
@@ -341,6 +436,76 @@ fun ClientFormScreen(
             )
         }
 
+        // Centered optional client photo picker
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val previewFile = remember(photoPath) {
+                photoPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+            }
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
+                    .clickable {
+                        AppLockGuard.allowExternalLaunch()
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    }
+                    .testTag("client_photo_picker"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (previewFile != null) {
+                    AsyncImage(
+                        model = previewFile,
+                        contentDescription = "Foto do cliente",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = "Adicionar foto do cliente",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        AppLockGuard.allowExternalLaunch()
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    modifier = Modifier.testTag("client_photo_pick_button"),
+                ) {
+                    Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (previewFile != null) "Trocar foto" else "Foto do cliente (opcional)")
+                }
+                if (previewFile != null) {
+                    TextButton(
+                        onClick = { pendingPhotoDelete = true },
+                        modifier = Modifier.testTag("client_photo_remove_button"),
+                    ) {
+                        Text("Remover", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = fullName,
             onValueChange = { fullName = it; formError = null },
@@ -367,6 +532,21 @@ fun ClientFormScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("client_phone_input"),
+        )
+
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it; formError = null },
+            label = { Text("E-mail (opcional)") },
+            placeholder = { Text("cliente@exemplo.com") },
+            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            singleLine = true,
+            colors = appTextFieldColors(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("client_email_input"),
         )
 
         OutlinedTextField(
@@ -537,6 +717,8 @@ fun ClientFormScreen(
                             fullName = fullName.trim(),
                             cpf = cpfDigits,
                             phone = phoneDigits,
+                            email = email.trim(),
+                            photoPath = photoPath?.takeIf { it.isNotBlank() },
                             cep = cepDigits,
                             street = street.trim(),
                             number = number.trim(),
@@ -551,7 +733,10 @@ fun ClientFormScreen(
             },
             enabled = !isBusy,
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = EmeraldSecondary,
+                contentColor = Color.White,
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
@@ -569,5 +754,18 @@ fun ClientFormScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (pendingPhotoDelete) {
+        ProtectedDeleteDialog(
+            itemTitle = "foto do cliente",
+            itemDescription = "Deseja remover a foto do cadastro deste cliente?",
+            expectedPassword = deletePassword,
+            onConfirmDelete = {
+                pendingPhotoDelete = false
+                photoPath = null
+            },
+            onDismiss = { pendingPhotoDelete = false },
+        )
     }
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.AppLockGuard
 import com.example.R
 import com.example.data.PlanType
 import com.example.data.UserProfile
@@ -69,7 +70,9 @@ import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.ProGold
 import com.example.util.BrazilUtils
+import com.example.util.DocumentVisualTransformation
 import com.example.util.FileStorageHelper
+import com.example.util.PhoneVisualTransformation
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -85,6 +88,9 @@ fun ProfileScreen(
         trade: String,
         document: String,
         phone: String,
+        address: String,
+        pixKey: String,
+        pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
     ) -> Unit,
@@ -99,8 +105,17 @@ fun ProfileScreen(
     var businessName by remember(profile.userId, profile.businessName) { mutableStateOf(profile.businessName) }
     var ownerName by remember(profile.userId, profile.ownerName) { mutableStateOf(profile.ownerName) }
     var trade by remember(profile.userId, profile.trade) { mutableStateOf(profile.trade) }
-    var document by remember(profile.userId, profile.document) { mutableStateOf(profile.document) }
-    var phone by remember(profile.userId, profile.phone) { mutableStateOf(profile.phone) }
+    var document by remember(profile.userId, profile.document) {
+        mutableStateOf(BrazilUtils.onlyDigits(profile.document).take(14))
+    }
+    var phone by remember(profile.userId, profile.phone) {
+        mutableStateOf(BrazilUtils.onlyDigits(profile.phone).take(11))
+    }
+    var address by remember(profile.userId, profile.address) { mutableStateOf(profile.address) }
+    var pixKey by remember(profile.userId, profile.pixKey) { mutableStateOf(profile.pixKey) }
+    var pixKeyType by remember(profile.userId, profile.pixKeyType) {
+        mutableStateOf(profile.pixKeyType.ifBlank { "CPF/CNPJ" })
+    }
     var logoPath by remember(profile.userId, profile.logoPath) { mutableStateOf(profile.logoPath) }
     var tradeExpanded by remember { mutableStateOf(false) }
 
@@ -144,6 +159,7 @@ fun ProfileScreen(
                         .background(MaterialTheme.colorScheme.primaryContainer)
                         .clickable {
                             if (profile.isPro) {
+                                AppLockGuard.allowExternalLaunch()
                                 logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             } else {
                                 onOpenProUpgrade()
@@ -171,7 +187,7 @@ fun ProfileScreen(
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Autônomo Pro" } },
+                        text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Lidaly" } },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -212,33 +228,48 @@ fun ProfileScreen(
                         Icon(Icons.Rounded.Star, contentDescription = null, tint = ProGold, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (profile.isPro) "Plano Pro Ativo" else "Plano Grátis",
+                            text = if (profile.isPro) "Lidaly Pro Ativo" else "Plano Grátis",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                     Text(
-                        text = if (profile.isPro) "Ilimitado • PDF personalizado • Logo própria"
-                        else "Até 1 orçamento/mês • Sem logo própria",
+                        text = if (profile.isPro) {
+                            val expPart = if (profile.subscriptionExpiresBr.isNotBlank()) " • Válido até ${profile.subscriptionExpiresBr}" else ""
+                            "R$ 29,90/mês$expPart"
+                        } else {
+                            "3 orç./mês • 5 clientes • 5 itens • 2 visitas/mês"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFD7E5F8),
                     )
+                    val linkedEmail = profile.subscriptionEmail.ifBlank { userEmail.orEmpty() }
+                    if (linkedEmail.isNotBlank()) {
+                        Text(
+                            text = "E-mail: $linkedEmail",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF93C5FD),
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     if (profile.isPro) {
                         TextButton(onClick = onSwitchToFree) {
-                            Text("Voltar para Plano Grátis", color = Color(0xFFFDE68A))
+                            Text("Voltar para Plano Grátis (teste)", color = Color(0xFFFDE68A))
                         }
                     } else {
                         Button(
                             onClick = onOpenProUpgrade,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldSecondary,
+                                contentColor = Color.White,
+                            ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("profile_upgrade_pro_button"),
                         ) {
-                            Text("Conhecer Plano Pro")
+                            Text("Assinar Lidaly Pro • R$ 29,90/mês")
                         }
                     }
                 }
@@ -253,12 +284,14 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Recursos do Plano Pro", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Recursos do Lidaly Pro (R$ 29,90/mês)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 listOf(
-                    "Orçamentos ilimitados por mês",
-                    "PDF personalizado com sua logo",
-                    "WhatsApp automático pós-conclusão",
-                    "Financeiro completo por mês",
+                    "Orçamentos, clientes, catálogo e visitas ilimitados",
+                    "PDF sem marca d'água e com sua logo própria",
+                    "Chave Pix nos PDFs e cobrança rápida no WhatsApp",
+                    "Financeiro completo com despesas e lucro líquido",
+                    "Duplicar orçamentos, follow-up e retorno recorrente",
+                    "Avisos na barra do celular com app fechado",
                 ).forEach { feat ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldSecondary, modifier = Modifier.size(16.dp))
@@ -328,24 +361,127 @@ fun ProfileScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = document,
-                onValueChange = { document = it },
-                label = { Text("CPF / CNPJ") },
+                onValueChange = { document = BrazilUtils.onlyDigits(it).take(14) },
+                label = { Text(BrazilUtils.documentLabel(document)) },
+                placeholder = { Text("000.000.000-00") },
+                visualTransformation = DocumentVisualTransformation,
                 singleLine = true,
                 colors = appTextFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("profile_document_input"),
             )
             OutlinedTextField(
                 value = phone,
-                onValueChange = { phone = it },
+                onValueChange = { phone = BrazilUtils.onlyDigits(it).take(11) },
                 label = { Text("WhatsApp") },
+                placeholder = { Text("(00) 00000-0000") },
+                visualTransformation = PhoneVisualTransformation,
                 singleLine = true,
                 colors = appTextFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("profile_phone_input"),
             )
+        }
+
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            label = { Text("Endereço da empresa / base") },
+            placeholder = { Text("Ex: Rua das Flores, 120 - Centro, Cidade/UF") },
+            singleLine = false,
+            minLines = 2,
+            maxLines = 3,
+            colors = appTextFieldColors(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profile_address_input"),
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Chave Pix (recibos e cobranças)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!profile.isPro) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ProGold,
+                            modifier = Modifier.clickable { onOpenProUpgrade() },
+                        ) {
+                            Text(
+                                text = "PRO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF422006),
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                if (!profile.isPro) {
+                    Text(
+                        text = "Exibir sua chave Pix nos PDFs e mensagens de cobrança está disponível no Lidaly Pro (R$ 29,90/mês).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onOpenProUpgrade,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("Liberar Chave Pix no Lidaly Pro")
+                    }
+                } else {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf("CPF/CNPJ", "Celular", "E-mail", "Aleatória").forEach { type ->
+                            val selected = pixKeyType == type
+                            androidx.compose.material3.FilterChip(
+                                selected = selected,
+                                onClick = { pixKeyType = type },
+                                label = { Text(type) },
+                                modifier = Modifier.testTag("profile_pix_type_${type.lowercase().replace("/", "_")}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = pixKey,
+                        onValueChange = { pixKey = it },
+                        label = { Text("Sua chave Pix ($pixKeyType)") },
+                        placeholder = { Text("Informe a chave para recebimento rápido") },
+                        singleLine = true,
+                        colors = appTextFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_pix_key_input"),
+                    )
+                }
+            }
         }
 
         Button(
@@ -356,13 +492,19 @@ fun ProfileScreen(
                     trade,
                     document,
                     phone,
+                    address,
+                    pixKey,
+                    if (pixKey.isBlank()) "" else pixKeyType,
                     profile.planType,
                     logoPath,
                 )
             },
             enabled = !isBusy,
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = EmeraldSecondary,
+                contentColor = Color.White,
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)

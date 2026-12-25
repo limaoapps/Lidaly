@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aprovação de Orçamento • Autônomo Pro</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Aprovação de Orçamento • Lidaly</title>
   <style>
     :root {
       --navy: #0F3D75;
@@ -14,6 +17,10 @@
       --muted: #5A6B82;
       --border: #D9E2EC;
       --danger: #C62828;
+      --danger-bg: #FDECEA;
+      --amber: #B45309;
+      --amber-bg: #FEF3C7;
+      --wa: #16A34A;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
@@ -28,33 +35,75 @@
     .label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; margin-top: 10px; }
     .materials { white-space: pre-line; font-size: 13px; color: var(--text); background: var(--bg); padding: 10px; border-radius: 10px; }
     .actions { display: flex; gap: 10px; }
-    button { border: none; border-radius: 14px; padding: 14px 16px; font-size: 15px; font-weight: 700; cursor: pointer; min-height: 48px; }
+    button, .btn-link { border: none; border-radius: 14px; padding: 14px 16px; font-size: 15px; font-weight: 700; cursor: pointer; min-height: 48px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
     .btn-approve { background: var(--emerald); color: #fff; flex: 1; }
     .btn-reject { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); flex: 1; }
     .btn-back { background: #fff; color: var(--navy); border: 1.5px solid var(--border); width: 100%; margin-top: 8px; }
     .btn-confirm { background: var(--emerald); color: #fff; width: 100%; margin-top: 12px; }
-    .btn-nav { background: var(--bg); color: var(--navy); padding: 8px 12px; min-height: 40px; border-radius: 10px; }
-    .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 700; color: var(--navy); }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+    .btn-reschedule { background: var(--navy); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-reschedule:disabled { background: #CBD5E1; color: #64748B; cursor: not-allowed; }
+    .btn-warranty { background: var(--danger); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-warranty:disabled { background: #CBD5E1; color: #64748B; cursor: not-allowed; }
+    .btn-pay-rest { background: var(--emerald); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-wa { background: var(--wa); color: #fff; width: 100%; margin-top: 10px; }
+    .btn-nav { background: var(--bg); color: var(--navy); padding: 0 12px; min-width: 44px; min-height: 44px; border-radius: 10px; }
+    .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 700; color: var(--navy); gap: 8px; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; width: 100%; }
     .cal-dow { font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 0; }
-    .cal-day { min-height: 42px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-weight: 600; color: var(--text); cursor: pointer; }
-    .cal-day:disabled { background: #EDF1F6; color: #9AA8BA; border-color: transparent; cursor: not-allowed; }
+    .cal-day { width: 100%; min-width: 0; padding: 0; height: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
+    .cal-day:disabled { background: #E9EEF4; color: #9AA8BA; border-color: #E2E8F0; opacity: 0.65; cursor: not-allowed; }
     .cal-day.selected { background: var(--navy); color: #fff; border-color: var(--navy); }
-    .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-    .slot { padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border); background: #fff; color: var(--navy); font-weight: 700; text-align: center; cursor: pointer; min-height: 48px; }
+    .cal-day.today:not(.selected) { border: 1.5px solid var(--emerald); }
+    .btn-nav:disabled { opacity: 0.35; cursor: not-allowed; }
+    .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; width: 100%; }
+    .slot { width: 100%; min-width: 0; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--border); background: #fff; color: var(--navy); font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; min-height: 48px; }
     .slot small { display: block; font-size: 11px; font-weight: 600; color: var(--emerald); }
     .slot.selected { background: var(--emerald); border-color: var(--emerald); color: #fff; }
     .slot.selected small { color: #E6FFF5; }
     .slot:disabled { background: #EDF1F6; border-color: transparent; color: #9AA8BA; cursor: not-allowed; }
-    .slot:disabled small { color: #C62828; opacity: 0.7; }
+    .slot:disabled small { color: var(--danger); opacity: 0.7; }
     .status-box { padding: 20px; border-radius: 14px; font-weight: 700; text-align: center; }
     .status-approved { background: #E3F7EF; color: #066343; }
-    .status-rejected { background: #FDECEA; color: var(--danger); }
-    .status-box p { margin: 8px 0 0; font-weight: 500; font-size: 14px; }
+    .status-rejected { background: var(--danger-bg); color: var(--danger); }
+    .status-info { background: #EFF6FF; color: var(--navy); }
+    .status-box p { margin: 8px 0 0; font-weight: 500; font-size: 14px; line-height: 1.45; }
+    .notice-box { margin-top: 12px; padding: 12px; border-radius: 12px; font-size: 13px; line-height: 1.4; text-align: left; }
+    .notice-amber { background: var(--amber-bg); color: var(--amber); }
+    .notice-red { background: var(--danger-bg); color: var(--danger); }
+    .notice-green { background: #E3F7EF; color: #066343; }
     .error { color: var(--danger); font-size: 13px; margin-top: 8px; font-weight: 600; }
     .pin-input { width: 100%; border: 1.5px solid var(--border); border-radius: 14px; padding: 14px; font-size: 22px; font-weight: 800; letter-spacing: 8px; text-align: center; background: #FFFFFF; color: var(--navy); outline: none; }
     .pin-input:focus { border-color: var(--navy); }
     .btn-unlock { background: var(--navy); color: #fff; width: 100%; margin-top: 12px; }
+    .textarea { width: 100%; min-height: 110px; border: 1.5px solid var(--border); border-radius: 12px; padding: 12px; font-size: 14px; color: var(--text); resize: vertical; outline: none; margin-top: 6px; }
+    .textarea:focus { border-color: var(--navy); }
+    .photo-picker { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border: 1.5px dashed var(--navy); border-radius: 12px; color: var(--navy); background: #F0F6FC; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 8px; padding: 10px; }
+    .photo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .photo-thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--bg); }
+    .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photo-remove { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%; background: rgba(16,32,51,0.8); color: #fff; font-size: 14px; line-height: 1; }
+    .pay-box { margin-top: 16px; padding: 14px; border-radius: 14px; border: 1.5px solid var(--border); background: #F8FAFC; }
+    .pay-box h4 { margin: 0 0 4px; color: var(--navy); font-size: 14px; }
+    .pay-box p.pay-hint { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+    .pay-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pay-pill { min-height: 44px; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--border); background: #fff; color: var(--navy); font-size: 13px; font-weight: 700; cursor: pointer; text-align: center; }
+    .pay-pill.selected { background: var(--navy); border-color: var(--navy); color: #fff; }
+    .pay-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    .pay-slider-wrap { margin-top: 10px; padding: 10px; border-radius: 10px; background: #fff; border: 1px solid var(--border); }
+    .pay-slider-wrap input[type="range"] { width: 100%; accent-color: var(--emerald); margin-top: 6px; }
+    .pay-summary { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #E3F7EF; color: #066343; font-size: 13px; }
+    .pay-summary-row { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
+    .pix-box { margin-top: 10px; padding: 12px; border-radius: 12px; background: #fff; border: 1.5px solid var(--emerald); }
+    .pix-code { width: 100%; min-height: 68px; border: 1px solid var(--border); border-radius: 10px; padding: 8px; font-family: monospace; font-size: 11px; color: var(--text); background: #F8FAFC; resize: none; margin-top: 6px; word-break: break-all; }
+    .btn-copy { background: var(--navy); color: #fff; width: 100%; margin-top: 8px; min-height: 44px; font-size: 14px; }
+    .receipt-box { margin-top: 12px; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid var(--border); }
+    .receipt-preview { margin-top: 10px; padding: 10px; border-radius: 10px; background: #F8FAFC; border: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+    .receipt-thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; border: 1px solid var(--border); flex-shrink: 0; }
+    .receipt-pdf-badge { width: 48px; height: 48px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .receipt-meta { flex: 1; min-width: 0; font-size: 12px; color: var(--text); text-align: left; }
+    .receipt-meta strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-clear-receipt { min-height: 36px; padding: 6px 10px; border-radius: 10px; background: #fff; border: 1px solid var(--border); color: var(--danger); font-size: 12px; font-weight: 700; }
+    .btn-reupload { background: var(--navy); color: #fff; width: 100%; margin-top: 10px; min-height: 46px; font-size: 14px; }
     .hidden { display: none; }
   </style>
 </head>
@@ -65,7 +114,7 @@
     <div id="content" class="hidden">
       <div class="card hero">
         <div id="codeBadge" class="badge">ORC #0001</div>
-        <h1 id="bizName">Autônomo Pro</h1>
+        <h1 id="bizName">Lidaly</h1>
         <p id="bizTrade"></p>
       </div>
 
@@ -93,7 +142,7 @@
             <div class="label">Materiais</div>
             <div id="materials" class="materials"></div>
           </div>
-          <div class="row" style="margin-top:10px;"><span>Mão de obra</span><strong id="laborValue"></strong></div>
+          <div id="laborRow" class="row" style="margin-top:10px;"><span>Mão de obra</span><strong id="laborValue"></strong></div>
           <div id="matTotalRow" class="row hidden"><span>Materiais</span><strong id="materialsTotal"></strong></div>
           <div id="travelRow" class="row hidden"><span>Deslocamento</span><strong id="travelFee"></strong></div>
           <div class="row total"><span>Total</span><span id="totalValue"></span></div>
@@ -109,10 +158,10 @@
         </div>
       </div>
 
-      <!-- ETAPA 3: PÁGINA DE AGENDAMENTO (DIA E HORÁRIO) -->
+      <!-- ETAPA 3: PÁGINA DE AGENDAMENTO / REAGENDAMENTO (DIA E HORÁRIO) -->
       <div id="scheduleCard" class="card hidden">
-        <h3 style="margin:0 0 6px;color:var(--navy);">Agendar execução do serviço</h3>
-        <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">Escolha o dia e um horário livre abaixo para confirmar.</p>
+        <h3 id="scheduleTitle" style="margin:0 0 6px;color:var(--navy);">Agendar execução do serviço</h3>
+        <p id="scheduleHint" style="margin:0 0 12px;font-size:13px;color:var(--muted);">Escolha o dia e um horário livre a partir de hoje para confirmar.</p>
         <div class="cal-header">
           <button class="btn-nav" id="prevMonth">&lt;</button>
           <span id="monthLabel"></span>
@@ -121,13 +170,82 @@
         <div class="cal-grid" id="calGrid"></div>
         <div class="label" style="margin-top:14px;" id="slotsTitle">Horários disponíveis</div>
         <div class="slots" id="slotsGrid"></div>
+
+        <!-- ADIANTO / PAGAMENTO OPCIONAL (somente na aprovação inicial) -->
+        <div id="advancePaymentSection" class="pay-box hidden">
+          <h4>Pagamento / Adiantamento (opcional)</h4>
+          <p class="pay-hint">Escolha pagar tudo na conclusão ou adiantar parte/total do valor. No Pix, anexe o comprovante para confirmar; em dinheiro ou cartão, o acerto é feito com o profissional no local.</p>
+          <div class="pay-pills" id="advancePresetPills">
+            <button type="button" class="pay-pill selected" data-preset="0">Na conclusão (0%)</button>
+            <button type="button" class="pay-pill" data-preset="20">20% de sinal</button>
+            <button type="button" class="pay-pill" data-preset="50">50% de sinal</button>
+            <button type="button" class="pay-pill" data-preset="100">100% (Total)</button>
+            <button type="button" class="pay-pill" data-preset="custom" style="grid-column:1 / -1;">Outro % (20–100)</button>
+          </div>
+          <div id="customPercentWrap" class="pay-slider-wrap hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--navy);">
+              <span>Percentual de adiantamento</span>
+              <span id="customPercentBadge">30%</span>
+            </div>
+            <input id="customPercentRange" type="range" min="20" max="100" step="5" value="30" />
+          </div>
+          <div id="advanceDetailsWrap" class="hidden">
+            <div class="label" style="margin-top:10px;">Forma de pagamento do sinal</div>
+            <div class="pay-methods" id="advanceMethodPills">
+              <button type="button" class="pay-pill selected" data-method="PIX">Pix</button>
+              <button type="button" class="pay-pill" data-method="CASH">Dinheiro</button>
+              <button type="button" class="pay-pill" data-method="CARD">Cartão</button>
+            </div>
+            <div class="pay-summary">
+              <div class="pay-summary-row"><span>Pagar agora (<span id="advSummaryPct">20</span>%)</span><strong id="advSummaryNow">R$ 0,00</strong></div>
+              <div class="pay-summary-row"><span>Restante na conclusão</span><strong id="advSummaryRest">R$ 0,00</strong></div>
+            </div>
+            <div id="pixArea" class="pix-box hidden">
+              <div style="font-size:13px;font-weight:700;color:var(--emerald);">Pix Copia e Cola (qualquer banco)</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">Copie o código abaixo, pague no app do seu banco e anexe o comprovante logo abaixo para confirmar o agendamento.</div>
+              <textarea id="pixCodeArea" class="pix-code" readonly></textarea>
+              <button type="button" class="btn-copy" id="btnCopyPix">Copiar código Pix</button>
+              <div id="pixCopyStatus" style="font-size:12px;color:var(--emerald);font-weight:700;margin-top:6px;text-align:center;" class="hidden"></div>
+            </div>
+            <div id="pixMissingBox" class="notice-box notice-amber hidden" style="margin-top:10px;">
+              A chave Pix do profissional ainda não está cadastrada neste link. Solicite os dados pelo WhatsApp, efetue o pagamento e anexe o comprovante abaixo.
+            </div>
+            <div id="advanceCashCardHint" class="notice-box notice-green hidden" style="margin-top:10px;"></div>
+            <div id="advanceReceiptBox" class="receipt-box hidden">
+              <div class="label" style="margin-top:0;">Comprovante do Pix *</div>
+              <p class="pay-hint" style="margin:4px 0 6px;">Obrigatório para confirmar adiantamento via Pix. Envie imagem (print/foto) ou PDF (até 500 KB).</p>
+              <label class="photo-picker" for="advanceReceiptInput" id="advanceReceiptPickerLabel">Anexar comprovante (Imagem ou PDF)</label>
+              <input id="advanceReceiptInput" type="file" accept="image/*,application/pdf" class="hidden" />
+              <div id="advanceReceiptPreview" class="receipt-preview hidden"></div>
+              <div id="advanceReceiptStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+            </div>
+          </div>
+        </div>
+
         <div id="schedError" class="error hidden"></div>
         <button class="btn-confirm" id="btnConfirmSchedule">Confirmar agendamento</button>
-        <button class="btn-back" id="btnBackToDetails">Voltar para a descrição</button>
+        <button class="btn-back" id="btnBackToDetails">Voltar</button>
       </div>
 
-      <!-- ETAPA FINAL: CONFIRMAÇÃO / ENCERRAMENTO -->
-      <div id="statusApproved" class="card status-box status-approved hidden"></div>
+      <!-- ETAPA 4: FORMULÁRIO DE ACIONAMENTO DE GARANTIA -->
+      <div id="warrantyCard" class="card hidden">
+        <h3 style="margin:0 0 6px;color:var(--danger);">Acionar Garantia</h3>
+        <p style="margin:0 0 10px;font-size:13px;color:var(--muted);">Descreva o que aconteceu e, se desejar, envie até 4 fotos do problema.</p>
+        <div id="warrantyExpiryHint" class="notice-box notice-amber" style="margin-top:0;margin-bottom:10px;"></div>
+        <div class="label" style="margin-top:4px;">O que aconteceu? *</div>
+        <textarea id="warrantyDesc" class="textarea" maxlength="1500" placeholder="Explique detalhadamente o problema encontrado..."></textarea>
+        <div class="label" style="margin-top:12px;">Fotos (opcional — máx. 4)</div>
+        <label class="photo-picker" for="warrantyPhotosInput">+ Adicionar fotos</label>
+        <input id="warrantyPhotosInput" type="file" accept="image/*" multiple class="hidden" />
+        <div id="warrantyPhotoGrid" class="photo-grid"></div>
+        <div id="warrantyPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+        <div id="warrantyError" class="error hidden"></div>
+        <button class="btn-warranty" id="btnSubmitWarranty">Enviar acionamento de garantia</button>
+        <button class="btn-back" id="btnBackFromWarranty">Voltar</button>
+      </div>
+
+      <!-- ETAPA FINAL: STATUS / PÓS-APROVAÇÃO -->
+      <div id="statusApproved" class="card hidden"></div>
       <div id="statusRejected" class="card status-box status-rejected hidden">
         Orçamento recusado.
         <p>Sua resposta foi registrada. Você já pode fechar esta página.</p>
@@ -141,13 +259,737 @@
     const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
+    const RESCHEDULE_CUTOFF_MS = 24 * 60 * 60 * 1000;
+    const WARRANTY_WAIT_MS = 24 * 60 * 60 * 1000;
+    const MAX_WARRANTY_PHOTOS = 4;
+    const MAX_PHOTO_DATAURL_LEN = 290000;
+    const MAX_RECEIPT_DATAURL_LEN = 740000;
 
     let docData = null;
     let verifiedPin = "";
     let selectedDate = "";
     let selectedTime = "";
+    let isRescheduleMode = false;
+    let warrantyPhotos = [];
     let viewYear = new Date().getFullYear();
     let viewMonth = new Date().getMonth();
+    let selectedAdvancePreset = "0";
+    let selectedAdvancePercent = 0;
+    let selectedAdvanceMethod = "PIX";
+    let advanceReceiptFile = null;
+    let reuploadReceiptFile = null;
+    let selectedFinalMethod = "PIX";
+    let finalReceiptFile = null;
+    let isFinalPayPanelOpen = false;
+    let warrantyRefreshTimer = null;
+
+    const methodLabels = { PIX: "Pix", CARD: "Cartão", CASH: "Dinheiro", TRANSFER: "Transferência" };
+
+    function tlv(id, value) {
+      const v = String(value || "");
+      return `${id}${String(v.length).padStart(2, "0")}${v}`;
+    }
+
+    function normalizeAscii(text, maxLen) {
+      return String(text || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^A-Za-z0-9 ]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase()
+        .slice(0, maxLen);
+    }
+
+    function normalizePixKey(key, keyType) {
+      const raw = String(key || "").trim();
+      if (!raw) return "";
+      const typeUpper = String(keyType || "").toUpperCase();
+      const digits = raw.replace(/\D/g, "");
+      if (typeUpper.includes("CEL") || typeUpper.includes("TEL") || typeUpper.includes("PHONE")) {
+        if (digits.length === 10 || digits.length === 11) return `+55${digits}`;
+        if (digits.length === 12 || digits.length === 13) return `+${digits}`;
+        return raw;
+      }
+      if (typeUpper.includes("CPF") || typeUpper.includes("CNPJ")) {
+        return digits || raw;
+      }
+      return raw;
+    }
+
+    function crc16Ccitt(payload) {
+      let crc = 0xFFFF;
+      for (let i = 0; i < payload.length; i++) {
+        crc ^= payload.charCodeAt(i) << 8;
+        for (let b = 0; b < 8; b++) {
+          crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+          crc &= 0xFFFF;
+        }
+      }
+      return crc.toString(16).toUpperCase().padStart(4, "0");
+    }
+
+    function buildPixBrCode(key, keyType, merchantName, city, amount, txid) {
+      const normKey = normalizePixKey(key, keyType);
+      if (!normKey) return "";
+      const gui = tlv("00", "br.gov.bcb.pix");
+      const keyField = tlv("01", normKey);
+      const merchantAccount = tlv("26", gui + keyField);
+      const amtNum = Number(amount || 0);
+      const amtField = amtNum > 0 ? tlv("54", amtNum.toFixed(2)) : "";
+      const safeName = normalizeAscii(merchantName, 25) || "PRESTADOR LIDALY";
+      const safeCity = normalizeAscii(city, 15) || "SAO PAULO";
+      const safeTx = String(txid || "LIDALY").replace(/[^A-Za-z0-9]/g, "").slice(0, 25) || "LIDALY";
+      const additionalData = tlv("62", tlv("05", safeTx));
+      const base =
+        tlv("00", "01") +
+        merchantAccount +
+        tlv("52", "0000") +
+        tlv("53", "986") +
+        amtField +
+        tlv("58", "BR") +
+        tlv("59", safeName) +
+        tlv("60", safeCity) +
+        additionalData +
+        "6304";
+      return base + crc16Ccitt(base);
+    }
+
+    function getAdvanceAmount() {
+      const total = Number(docData?.totalValue || 0);
+      if (!selectedAdvancePercent || total <= 0) return 0;
+      return Math.round(total * (selectedAdvancePercent / 100) * 100) / 100;
+    }
+
+    function renderReceiptPreviewInto(previewEl, labelEl, receiptObj, onClear, defaultLabel) {
+      if (!previewEl) return;
+      previewEl.innerHTML = "";
+      if (!receiptObj) {
+        previewEl.classList.add("hidden");
+        if (labelEl) labelEl.textContent = defaultLabel;
+        return;
+      }
+      previewEl.classList.remove("hidden");
+      if (labelEl) labelEl.textContent = "Trocar comprovante";
+      if (receiptObj.mimeType === "application/pdf") {
+        const badge = document.createElement("div");
+        badge.className = "receipt-pdf-badge";
+        badge.textContent = "PDF";
+        previewEl.appendChild(badge);
+      } else {
+        const img = document.createElement("img");
+        img.className = "receipt-thumb";
+        img.src = receiptObj.dataUrl;
+        img.alt = "Prévia do comprovante";
+        previewEl.appendChild(img);
+      }
+      const meta = document.createElement("div");
+      meta.className = "receipt-meta";
+      const strong = document.createElement("strong");
+      strong.textContent = receiptObj.fileName || "Comprovante";
+      const sub = document.createElement("span");
+      sub.textContent = receiptObj.mimeType === "application/pdf" ? "Documento PDF pronto" : "Imagem otimizada";
+      meta.appendChild(strong);
+      meta.appendChild(sub);
+      previewEl.appendChild(meta);
+
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "btn-clear-receipt";
+      clearBtn.textContent = "Remover";
+      clearBtn.onclick = onClear;
+      previewEl.appendChild(clearBtn);
+    }
+
+    function renderAdvanceReceiptPreview() {
+      renderReceiptPreviewInto(
+        document.getElementById("advanceReceiptPreview"),
+        document.getElementById("advanceReceiptPickerLabel"),
+        advanceReceiptFile,
+        () => {
+          advanceReceiptFile = null;
+          document.getElementById("advanceReceiptStatus").textContent = "";
+          renderAdvanceReceiptPreview();
+        },
+        "Anexar comprovante (Imagem ou PDF)",
+      );
+    }
+
+    function readRawFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Erro ao ler o arquivo."));
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function processReceiptFile(file) {
+      const name = String(file?.name || "comprovante").trim().slice(0, 160) || "comprovante";
+      const mime = String(file?.type || "").toLowerCase();
+      const isPdf = mime === "application/pdf" || /\.pdf$/i.test(name);
+      const isImg = mime.startsWith("image/") || /\.(jpe?g|png|webp|heic|bmp)$/i.test(name);
+      if (isPdf) {
+        let dataUrl = await readRawFileAsDataUrl(file);
+        const commaIdx = dataUrl.indexOf(",");
+        if (commaIdx > 0 && !dataUrl.startsWith("data:application/pdf;base64,")) {
+          dataUrl = `data:application/pdf;base64,${dataUrl.slice(commaIdx + 1)}`;
+        }
+        if (!dataUrl.startsWith("data:application/pdf;base64,") || dataUrl.length < 32) {
+          throw new Error("Arquivo PDF inválido.");
+        }
+        if (dataUrl.length > MAX_RECEIPT_DATAURL_LEN) {
+          throw new Error("O PDF ultrapassou 500 KB. Tire um print/foto do comprovante ou envie um PDF menor.");
+        }
+        return {
+          fileName: name.toLowerCase().endsWith(".pdf") ? name : `${name}.pdf`,
+          mimeType: "application/pdf",
+          dataUrl,
+        };
+      }
+      if (isImg) {
+        const dataUrl = await compressImageToJpegDataUrl(file);
+        return {
+          fileName: name,
+          mimeType: "image/jpeg",
+          dataUrl,
+        };
+      }
+      throw new Error("Formato não aceito. Envie uma imagem (JPG/PNG) ou um PDF.");
+    }
+
+    function renderAdvancePaymentUI() {
+      const section = document.getElementById("advancePaymentSection");
+      if (!section || !docData) return;
+      if (isRescheduleMode || Number(docData.totalValue || 0) <= 0) {
+        section.classList.add("hidden");
+        return;
+      }
+      section.classList.remove("hidden");
+      document.querySelectorAll("#advancePresetPills .pay-pill").forEach(btn => {
+        btn.classList.toggle("selected", btn.dataset.preset === selectedAdvancePreset);
+      });
+      document.querySelectorAll("#advanceMethodPills .pay-pill").forEach(btn => {
+        btn.classList.toggle("selected", btn.dataset.method === selectedAdvanceMethod);
+      });
+      const customWrap = document.getElementById("customPercentWrap");
+      customWrap.classList.toggle("hidden", selectedAdvancePreset !== "custom");
+      const customRange = document.getElementById("customPercentRange");
+      document.getElementById("customPercentBadge").textContent = `${customRange.value}%`;
+
+      const detailsWrap = document.getElementById("advanceDetailsWrap");
+      if (selectedAdvancePercent <= 0) {
+        detailsWrap.classList.add("hidden");
+        return;
+      }
+      detailsWrap.classList.remove("hidden");
+      const advAmt = getAdvanceAmount();
+      const restAmt = Math.max(0, Number(docData.totalValue || 0) - advAmt);
+      document.getElementById("advSummaryPct").textContent = String(selectedAdvancePercent);
+      document.getElementById("advSummaryNow").textContent = brl(advAmt);
+      document.getElementById("advSummaryRest").textContent = brl(restAmt);
+
+      const pixArea = document.getElementById("pixArea");
+      const pixMissing = document.getElementById("pixMissingBox");
+      const receiptBox = document.getElementById("advanceReceiptBox");
+      const cashCardHint = document.getElementById("advanceCashCardHint");
+      if (selectedAdvanceMethod === "PIX") {
+        receiptBox.classList.remove("hidden");
+        cashCardHint.classList.add("hidden");
+        if (docData.businessPixKey) {
+          const txid = (docData.codeLabel || "LIDALY").replace(/[^A-Za-z0-9]/g, "");
+          const payload = buildPixBrCode(
+            docData.businessPixKey,
+            docData.businessPixKeyType,
+            docData.businessName || "LIDALY",
+            "BRASIL",
+            advAmt,
+            txid,
+          );
+          document.getElementById("pixCodeArea").value = payload;
+          pixArea.classList.remove("hidden");
+          pixMissing.classList.add("hidden");
+        } else {
+          pixArea.classList.add("hidden");
+          pixMissing.classList.remove("hidden");
+        }
+      } else {
+        pixArea.classList.add("hidden");
+        pixMissing.classList.add("hidden");
+        receiptBox.classList.add("hidden");
+        cashCardHint.classList.remove("hidden");
+        cashCardHint.textContent = selectedAdvanceMethod === "CARD"
+          ? `Você pagará ${brl(advAmt)} na maquininha de cartão com o profissional no atendimento (não precisa enviar comprovante).`
+          : `Você pagará ${brl(advAmt)} em dinheiro diretamente ao profissional no atendimento (não precisa enviar comprovante).`;
+      }
+      renderAdvanceReceiptPreview();
+    }
+
+    function buildAdvanceSummaryHtml() {
+      const advAmt = Number(docData?.advancePaymentAmount || 0);
+      if (advAmt <= 0) return "";
+      const pct = Number(docData?.advancePaymentPercent || 0);
+      const method = String(docData?.advancePaymentMethod || "PIX").toUpperCase();
+      const mLabel = methodLabels[method] || method;
+      const rest = Math.max(0, Number(docData?.totalValue || 0) - advAmt);
+      const receiptStatus = String(docData?.advanceReceiptStatus || "");
+      const receiptName = String(docData?.advanceReceiptName || "");
+      const isPixReady = method === "PIX" && Boolean(docData?.businessPixKey) && docData?.workOrderStatus !== "COMPLETED" && receiptStatus !== "CONFIRMED";
+      const pixBtnHtml = isPixReady
+        ? `<button type="button" class="btn-copy" id="btnCopyPixApproved" style="margin-top:8px;">Copiar código Pix novamente</button>`
+        : "";
+      const restText = rest > 0.01 ? `Restante na conclusão: <strong>${brl(rest)}</strong>.` : "Pagamento total escolhido.";
+
+      if (receiptStatus === "CONFIRMED") {
+        return `<div class="notice-box notice-green">
+          <strong>Sinal de ${brl(advAmt)} (${pct}% • ${escHtml(mLabel)}) confirmado!</strong><br>
+          Recebimento conferido pelo profissional. ${restText}
+        </div>`;
+      }
+      if (method !== "PIX") {
+        return `<div class="notice-box notice-amber">
+          <strong>Adiantamento combinado: ${brl(advAmt)} (${pct}% • ${escHtml(mLabel)})</strong><br>
+          Pagamento direto com o profissional no atendimento (sem envio de comprovante pelo link). ${restText}
+        </div>`;
+      }
+      if (receiptStatus === "REJECTED") {
+        return `<div class="notice-box notice-red">
+          <strong>Comprovante não confirmado pelo profissional</strong><br>
+          O sinal de ${brl(advAmt)} (${pct}% • ${escHtml(mLabel)}) ainda não foi confirmado. Envie um comprovante legível (imagem ou PDF) abaixo para nova conferência.
+          ${pixBtnHtml}
+          <label class="photo-picker" for="reuploadReceiptInput" id="reuploadPickerLabel" style="margin-top:10px;background:#fff;">Anexar novo comprovante (Imagem ou PDF)</label>
+          <input id="reuploadReceiptInput" type="file" accept="image/*,application/pdf" class="hidden" />
+          <div id="reuploadReceiptPreview" class="receipt-preview hidden"></div>
+          <div id="reuploadError" class="error hidden"></div>
+          <button type="button" class="btn-reupload" id="btnReuploadReceipt">Reenviar comprovante</button>
+        </div>`;
+      }
+      return `<div class="notice-box notice-amber">
+        <strong>Adiantamento informado: ${brl(advAmt)} (${pct}% • ${escHtml(mLabel)})</strong><br>
+        ${receiptName ? `Comprovante (${escHtml(receiptName)}) enviado — aguardando conferência do profissional no aplicativo.` : "Aguardando conferência do profissional."} ${restText}
+        ${pixBtnHtml}
+      </div>`;
+    }
+
+    function bindAdvanceReviewActions() {
+      const copyBtn = document.getElementById("btnCopyPixApproved");
+      if (copyBtn && docData?.businessPixKey) {
+        copyBtn.onclick = async () => {
+          const txid = (docData.codeLabel || "LIDALY").replace(/[^A-Za-z0-9]/g, "");
+          const code = buildPixBrCode(
+            docData.businessPixKey,
+            docData.businessPixKeyType,
+            docData.businessName || "LIDALY",
+            "BRASIL",
+            docData.advancePaymentAmount,
+            txid,
+          );
+          try {
+            await navigator.clipboard.writeText(code);
+            copyBtn.textContent = "Código Pix copiado!";
+            setTimeout(() => { copyBtn.textContent = "Copiar código Pix novamente"; }, 2500);
+          } catch (e) {
+            copyBtn.textContent = "Não foi possível copiar automaticamente";
+          }
+        };
+      }
+
+      const reuploadInput = document.getElementById("reuploadReceiptInput");
+      const reuploadBtn = document.getElementById("btnReuploadReceipt");
+      if (!reuploadInput || !reuploadBtn) return;
+
+      const renderReuploadPreview = () => {
+        renderReceiptPreviewInto(
+          document.getElementById("reuploadReceiptPreview"),
+          document.getElementById("reuploadPickerLabel"),
+          reuploadReceiptFile,
+          () => {
+            reuploadReceiptFile = null;
+            renderReuploadPreview();
+          },
+          "Anexar novo comprovante (Imagem ou PDF)",
+        );
+      };
+      renderReuploadPreview();
+
+      reuploadInput.onchange = async (e) => {
+        const errEl = document.getElementById("reuploadError");
+        errEl.classList.add("hidden");
+        const file = (e.target.files || [])[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+          reuploadReceiptFile = await processReceiptFile(file);
+          renderReuploadPreview();
+        } catch (ex) {
+          reuploadReceiptFile = null;
+          renderReuploadPreview();
+          errEl.textContent = ex.message || "Erro ao ler o comprovante.";
+          errEl.classList.remove("hidden");
+        }
+      };
+
+      reuploadBtn.onclick = async () => {
+        const errEl = document.getElementById("reuploadError");
+        errEl.classList.add("hidden");
+        if (!reuploadReceiptFile?.dataUrl) {
+          errEl.textContent = "Selecione uma imagem ou PDF do comprovante antes de reenviar.";
+          errEl.classList.remove("hidden");
+          return;
+        }
+        reuploadBtn.disabled = true;
+        reuploadBtn.textContent = "Enviando comprovante...";
+        const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+        const writes = [
+          {
+            update: {
+              name: parentDocName,
+              fields: {
+                advanceReceiptStatus: { stringValue: "PENDING_REVIEW" },
+                advanceReceiptName: { stringValue: reuploadReceiptFile.fileName },
+                advanceReceiptMime: { stringValue: reuploadReceiptFile.mimeType },
+                accessCodeAttempt: { stringValue: verifiedPin },
+              },
+            },
+            updateMask: {
+              fieldPaths: ["advanceReceiptStatus", "advanceReceiptName", "advanceReceiptMime", "accessCodeAttempt"],
+            },
+            updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+          },
+          {
+            update: {
+              name: `${parentDocName}/advanceReceipts/receipt`,
+              fields: {
+                fileName: { stringValue: reuploadReceiptFile.fileName },
+                mimeType: { stringValue: reuploadReceiptFile.mimeType },
+                dataUrl: { stringValue: reuploadReceiptFile.dataUrl },
+                accessCodeAttempt: { stringValue: verifiedPin },
+              },
+            },
+            updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+          },
+        ];
+        try {
+          const res = await fetch(`${BASE_URL}:commit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ writes }),
+          });
+          if (!res.ok) throw new Error("Não foi possível reenviar o comprovante. Tente novamente.");
+          docData.advanceReceiptStatus = "PENDING_REVIEW";
+          docData.advanceReceiptName = reuploadReceiptFile.fileName;
+          docData.advanceReceiptMime = reuploadReceiptFile.mimeType;
+          reuploadReceiptFile = null;
+          showApprovedBox();
+        } catch (ex) {
+          reuploadBtn.disabled = false;
+          reuploadBtn.textContent = "Reenviar comprovante";
+          errEl.textContent = ex.message || "Erro ao reenviar comprovante.";
+          errEl.classList.remove("hidden");
+        }
+      };
+    }
+
+    function getRemainingBalanceInfo() {
+      const total = Math.max(0, Number(docData?.totalValue || 0));
+      const paid = Math.max(0, Number(docData?.paidAmount || 0));
+      const advAmt = Math.max(0, Number(docData?.advancePaymentAmount || 0));
+      const advStatus = String(docData?.advanceReceiptStatus || "");
+      const payStatus = String(docData?.paymentStatus || "PENDING");
+      const alreadyConfirmed = paid > 0.01 ? paid : (advStatus === "CONFIRMED" ? advAmt : 0);
+      const unconfirmedSignal = (paid <= 0.01 && advAmt > 0 && advStatus !== "REJECTED" && advStatus !== "CONFIRMED") ? advAmt : 0;
+      const effectiveCovered = Math.min(total, alreadyConfirmed + unconfirmedSignal);
+      const remaining = Math.max(0, Math.round((total - effectiveCovered) * 100) / 100);
+      const pendingBalance = Math.max(0, Math.round((total - alreadyConfirmed) * 100) / 100);
+      const isPaidFull = payStatus === "RECEIVED" || pendingBalance <= 0.01;
+      return { total, alreadyConfirmed, unconfirmedSignal, remaining, pendingBalance, isPaidFull };
+    }
+
+    function buildFinalPaymentHtml() {
+      if (!docData || docData.workOrderStatus !== "COMPLETED") return "";
+      const info = getRemainingBalanceInfo();
+      if (info.isPaidFull) {
+        return `<div class="notice-box notice-green">
+          <strong>Pagamento 100% quitado!</strong><br>
+          Total de <strong>${brl(info.total)}</strong> confirmado pelo profissional.
+        </div>`;
+      }
+      if (info.remaining <= 0.01) {
+        return "";
+      }
+
+      const finalStatus = String(docData.finalReceiptStatus || "");
+      const finalMethod = String(docData.finalPaymentMethod || "").toUpperCase();
+      const finalAmt = Number(docData.finalPaymentAmount || 0);
+      const finalName = String(docData.finalReceiptName || "");
+      const mLabel = methodLabels[finalMethod] || finalMethod;
+
+      if (finalStatus === "PENDING_REVIEW") {
+        return `<div class="notice-box notice-amber">
+          <strong>Comprovante do saldo restante enviado (${brl(finalAmt || info.remaining)} • Pix)</strong><br>
+          ${finalName ? `Arquivo (<strong>${escHtml(finalName)}</strong>) aguardando conferência do profissional no aplicativo.` : "Aguardando conferência do profissional no aplicativo."}
+        </div>`;
+      }
+
+      if (finalMethod && finalMethod !== "PIX" && finalStatus === "" && !isFinalPayPanelOpen) {
+        return `<div class="notice-box notice-amber">
+          <strong>Pagamento do restante informado: ${brl(finalAmt || info.remaining)} (${escHtml(mLabel)})</strong><br>
+          Aguardando confirmação do recebimento pelo profissional.
+          <button type="button" class="btn-reupload" id="btnReopenFinalPay" style="margin-top:10px;">Pagar via Pix e enviar comprovante</button>
+        </div>`;
+      }
+
+      const isRejected = finalStatus === "REJECTED";
+      const showPanel = isRejected || isFinalPayPanelOpen;
+      const rejectedBanner = isRejected
+        ? `<div class="notice-box notice-red">
+            <strong>Comprovante do restante não confirmado pelo profissional</strong><br>
+            O pagamento de <strong>${brl(info.remaining)}</strong> ainda não foi confirmado. Escolha a forma de pagamento ou envie um novo comprovante Pix legível abaixo.
+          </div>`
+        : "";
+
+      const toggleBtn = !isRejected
+        ? `<button type="button" class="btn-pay-rest" id="btnToggleFinalPay">${showPanel ? "Fechar pagamento do restante" : `Pagar restante (${brl(info.remaining)})`}</button>`
+        : "";
+
+      const signalNote = info.unconfirmedSignal > 0.01
+        ? `<p class="pay-hint" style="margin-top:2px;">Considerando o sinal de <strong>${brl(info.unconfirmedSignal)}</strong> ainda em conferência.</p>`
+        : "";
+
+      const panelHtml = showPanel
+        ? `<div class="pay-box" id="finalPayPanel">
+            <h4>Pagamento do saldo restante</h4>
+            <p class="pay-hint">Valor restante do serviço: <strong>${brl(info.remaining)}</strong></p>
+            ${signalNote}
+            <div class="label" style="margin-top:8px;">Como deseja pagar o restante?</div>
+            <div class="pay-methods" id="finalMethodPills">
+              <button type="button" class="pay-pill${selectedFinalMethod === "PIX" ? " selected" : ""}" data-final-method="PIX">Pix</button>
+              <button type="button" class="pay-pill${selectedFinalMethod === "CASH" ? " selected" : ""}" data-final-method="CASH">Dinheiro</button>
+              <button type="button" class="pay-pill${selectedFinalMethod === "CARD" ? " selected" : ""}" data-final-method="CARD">Cartão</button>
+            </div>
+            <div id="finalPixArea" class="pix-box${selectedFinalMethod === "PIX" && docData.businessPixKey ? "" : " hidden"}">
+              <div style="font-size:13px;font-weight:700;color:var(--navy);">Pix Copia e Cola (${brl(info.remaining)})</div>
+              <p style="margin:4px 0 0;font-size:12px;color:var(--muted);">Copie o código abaixo, pague no app do seu banco e anexe o comprovante:</p>
+              <textarea id="finalPixCodeArea" class="pix-code" readonly></textarea>
+              <button type="button" class="btn-copy" id="btnCopyFinalPix">Copiar código Pix</button>
+            </div>
+            <div id="finalPixMissing" class="notice-box notice-amber${selectedFinalMethod === "PIX" && !docData.businessPixKey ? "" : " hidden"}" style="margin-top:10px;">
+              A chave Pix do profissional ainda não está cadastrada neste link. Peça a chave pelo WhatsApp e anexe o comprovante abaixo.
+            </div>
+            <div id="finalReceiptBox" class="receipt-box${selectedFinalMethod === "PIX" ? "" : " hidden"}">
+              <div style="font-size:13px;font-weight:700;color:var(--navy);">Comprovante do pagamento *</div>
+              <p style="margin:4px 0 0;font-size:12px;color:var(--muted);">Para Pix, envie a imagem ou PDF do comprovante para o profissional confirmar no aplicativo.</p>
+              <label class="photo-picker" for="finalReceiptInput" id="finalReceiptPickerLabel">Anexar comprovante (Imagem ou PDF)</label>
+              <input id="finalReceiptInput" type="file" accept="image/*,application/pdf" class="hidden" />
+              <div id="finalReceiptPreview" class="receipt-preview hidden"></div>
+              <div id="finalReceiptStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+            </div>
+            <div id="finalCashCardHint" class="notice-box notice-amber${selectedFinalMethod !== "PIX" ? "" : " hidden"}" style="margin-top:10px;"></div>
+            <div id="finalPayError" class="error hidden"></div>
+            <button type="button" class="btn-confirm" id="btnConfirmFinalPay">${isRejected ? "Reenviar pagamento do restante" : "Confirmar pagamento do restante"}</button>
+          </div>`
+        : "";
+
+      return `${rejectedBanner}${toggleBtn}${panelHtml}`;
+    }
+
+    function bindFinalPaymentActions() {
+      const reopenBtn = document.getElementById("btnReopenFinalPay");
+      if (reopenBtn) {
+        reopenBtn.onclick = () => {
+          selectedFinalMethod = "PIX";
+          isFinalPayPanelOpen = true;
+          showApprovedBox();
+        };
+      }
+      const toggleBtn = document.getElementById("btnToggleFinalPay");
+      if (toggleBtn) {
+        toggleBtn.onclick = () => {
+          isFinalPayPanelOpen = !isFinalPayPanelOpen;
+          showApprovedBox();
+        };
+      }
+      const panel = document.getElementById("finalPayPanel");
+      if (!panel) return;
+
+      const info = getRemainingBalanceInfo();
+      const refreshFinalMethodUI = () => {
+        panel.querySelectorAll("#finalMethodPills .pay-pill").forEach(btn => {
+          btn.classList.toggle("selected", btn.dataset.finalMethod === selectedFinalMethod);
+        });
+        const pixArea = document.getElementById("finalPixArea");
+        const pixMissing = document.getElementById("finalPixMissing");
+        const recBox = document.getElementById("finalReceiptBox");
+        const hint = document.getElementById("finalCashCardHint");
+        if (selectedFinalMethod === "PIX") {
+          recBox.classList.remove("hidden");
+          hint.classList.add("hidden");
+          if (docData.businessPixKey) {
+            const txid = `${(docData.codeLabel || "LIDALY").replace(/[^A-Za-z0-9]/g, "")}REST`;
+            const code = buildPixBrCode(
+              docData.businessPixKey,
+              docData.businessPixKeyType,
+              docData.businessName || "LIDALY",
+              "BRASIL",
+              info.remaining,
+              txid,
+            );
+            document.getElementById("finalPixCodeArea").value = code;
+            pixArea.classList.remove("hidden");
+            pixMissing.classList.add("hidden");
+          } else {
+            pixArea.classList.add("hidden");
+            pixMissing.classList.remove("hidden");
+          }
+        } else {
+          pixArea.classList.add("hidden");
+          pixMissing.classList.add("hidden");
+          recBox.classList.add("hidden");
+          hint.classList.remove("hidden");
+          hint.textContent = selectedFinalMethod === "CARD"
+            ? `Você informará o pagamento de ${brl(info.remaining)} na maquininha de cartão com o profissional (não precisa enviar comprovante).`
+            : `Você informará o pagamento de ${brl(info.remaining)} em dinheiro diretamente ao profissional (não precisa enviar comprovante).`;
+        }
+        renderReceiptPreviewInto(
+          document.getElementById("finalReceiptPreview"),
+          document.getElementById("finalReceiptPickerLabel"),
+          finalReceiptFile,
+          () => {
+            finalReceiptFile = null;
+            document.getElementById("finalReceiptStatus").textContent = "";
+            refreshFinalMethodUI();
+          },
+          "Anexar comprovante (Imagem ou PDF)",
+        );
+      };
+
+      panel.querySelectorAll("#finalMethodPills .pay-pill").forEach(btn => {
+        btn.onclick = () => {
+          selectedFinalMethod = btn.dataset.finalMethod || "PIX";
+          document.getElementById("finalPayError").classList.add("hidden");
+          refreshFinalMethodUI();
+        };
+      });
+
+      const copyFinalBtn = document.getElementById("btnCopyFinalPix");
+      if (copyFinalBtn) {
+        copyFinalBtn.onclick = async () => {
+          const val = document.getElementById("finalPixCodeArea")?.value || "";
+          if (!val) return;
+          try {
+            await navigator.clipboard.writeText(val);
+            copyFinalBtn.textContent = "Código Pix copiado!";
+            setTimeout(() => { copyFinalBtn.textContent = "Copiar código Pix"; }, 2500);
+          } catch (e) {
+            copyFinalBtn.textContent = "Selecione e copie o código acima";
+          }
+        };
+      }
+
+      const finalInput = document.getElementById("finalReceiptInput");
+      if (finalInput) {
+        finalInput.onchange = async (e) => {
+          const errEl = document.getElementById("finalPayError");
+          const statusEl = document.getElementById("finalReceiptStatus");
+          errEl.classList.add("hidden");
+          const file = (e.target.files || [])[0];
+          e.target.value = "";
+          if (!file) return;
+          statusEl.textContent = "Processando comprovante...";
+          try {
+            finalReceiptFile = await processReceiptFile(file);
+            statusEl.textContent = "Comprovante pronto para envio.";
+          } catch (ex) {
+            finalReceiptFile = null;
+            statusEl.textContent = "";
+            errEl.textContent = ex.message || "Erro ao processar o comprovante.";
+            errEl.classList.remove("hidden");
+          }
+          refreshFinalMethodUI();
+        };
+      }
+
+      refreshFinalMethodUI();
+
+      const confirmBtn = document.getElementById("btnConfirmFinalPay");
+      if (confirmBtn) {
+        confirmBtn.onclick = async () => {
+          const errEl = document.getElementById("finalPayError");
+          errEl.classList.add("hidden");
+          if (selectedFinalMethod === "PIX" && !finalReceiptFile?.dataUrl) {
+            errEl.textContent = "Para pagamento via Pix, anexe a imagem ou PDF do comprovante antes de confirmar.";
+            errEl.classList.remove("hidden");
+            return;
+          }
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = selectedFinalMethod === "PIX" ? "Enviando comprovante..." : "Registrando pagamento...";
+
+          const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+          const isPix = selectedFinalMethod === "PIX";
+          const writes = [
+            {
+              update: {
+                name: parentDocName,
+                fields: {
+                  finalPaymentMethod: { stringValue: selectedFinalMethod },
+                  finalPaymentAmount: { doubleValue: info.remaining },
+                  finalReceiptStatus: { stringValue: isPix ? "PENDING_REVIEW" : "" },
+                  finalReceiptName: { stringValue: isPix ? finalReceiptFile.fileName : "" },
+                  finalReceiptMime: { stringValue: isPix ? finalReceiptFile.mimeType : "" },
+                  accessCodeAttempt: { stringValue: verifiedPin },
+                },
+              },
+              updateMask: {
+                fieldPaths: [
+                  "finalPaymentMethod",
+                  "finalPaymentAmount",
+                  "finalReceiptStatus",
+                  "finalReceiptName",
+                  "finalReceiptMime",
+                  "accessCodeAttempt",
+                ],
+              },
+              updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+            },
+          ];
+          if (isPix) {
+            writes.push({
+              update: {
+                name: `${parentDocName}/advanceReceipts/final_receipt`,
+                fields: {
+                  fileName: { stringValue: finalReceiptFile.fileName },
+                  mimeType: { stringValue: finalReceiptFile.mimeType },
+                  dataUrl: { stringValue: finalReceiptFile.dataUrl },
+                  accessCodeAttempt: { stringValue: verifiedPin },
+                },
+              },
+              updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+            });
+          }
+          try {
+            const res = await fetch(`${BASE_URL}:commit`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ writes }),
+            });
+            if (!res.ok) throw new Error("Não foi possível registrar o pagamento do restante. Tente novamente.");
+            docData.finalPaymentMethod = selectedFinalMethod;
+            docData.finalPaymentAmount = info.remaining;
+            docData.finalReceiptStatus = isPix ? "PENDING_REVIEW" : "";
+            docData.finalReceiptName = isPix ? finalReceiptFile.fileName : "";
+            docData.finalReceiptMime = isPix ? finalReceiptFile.mimeType : "";
+            finalReceiptFile = null;
+            isFinalPayPanelOpen = false;
+            showApprovedBox();
+          } catch (ex) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = docData.finalReceiptStatus === "REJECTED" ? "Reenviar pagamento do restante" : "Confirmar pagamento do restante";
+            errEl.textContent = ex.message || "Erro ao enviar pagamento.";
+            errEl.classList.remove("hidden");
+          }
+        };
+      }
+    }
 
     async function sha256Hex(text) {
       const data = new TextEncoder().encode(text);
@@ -155,13 +997,105 @@
       return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
     }
 
+    const escHtml = (s) => String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
     const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     const getStr = (f, k) => f[k]?.stringValue || "";
     const getNum = (f, k) => Number(f[k]?.doubleValue ?? f[k]?.integerValue ?? 0);
+    const getBool = (f, k, def = true) => (f[k]?.booleanValue ?? def);
     const getArr = (f, k) => (f[k]?.arrayValue?.values || []).map(v => v.stringValue ?? Number(v.integerValue));
+    const stripMaterialPrices = (text) =>
+      String(text || "")
+        .split("\n")
+        .map(line => line
+          .replace(/\s*\([^)]*R\$[^)]*\)/g, "")
+          .replace(/\s*[—–-]\s*R\$\s*[\d.,]+(?:\/[\wªº]+)?/g, "")
+          .trimEnd())
+        .filter(Boolean)
+        .join("\n");
     const pad = (n) => String(n).padStart(2, "0");
     const fmtDate = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    const fmtDateTimeNow = () => {
+      const now = new Date();
+      return `${fmtDate(now)} às ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    };
     const calDow = (d) => d.getDay() + 1;
+    const getTodayStart = () => {
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    };
+    const isBeforeToday = (d) => {
+      if (!d) return true;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() < getTodayStart().getTime();
+    };
+    const parseDateBr = (str) => {
+      const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((str || "").trim());
+      if (!m) return null;
+      return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    };
+    const parseDateTimeMillis = (dateBr, timeStr) => {
+      const d = parseDateBr(dateBr);
+      if (!d) return null;
+      const [hh, mm] = (timeStr || "00:00").split(":").map(Number);
+      if (Number.isNaN(hh) || Number.isNaN(mm)) return null;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm, 0, 0).getTime();
+    };
+    const isPastTimeToday = (dateBr, timeStr) => {
+      const now = new Date();
+      if (dateBr !== fmtDate(now)) return false;
+      const [hh, mm] = (timeStr || "").split(":").map(Number);
+      if (Number.isNaN(hh) || Number.isNaN(mm)) return false;
+      return hh * 60 + mm <= now.getHours() * 60 + now.getMinutes();
+    };
+    const parseWarrantyDays = (term) => {
+      const lower = String(term || "").trim().toLowerCase();
+      const numMatch = lower.match(/\d+/);
+      const num = numMatch ? Number(numMatch[0]) : null;
+      if (lower.includes("ano")) return Math.max(1, (num || 1) * 365);
+      if (lower.includes("mês") || lower.includes("mes")) return Math.max(1, (num || 1) * 30);
+      if (num && num > 0) return num;
+      return 90;
+    };
+    const getEffectiveWarrantyExpiry = () => {
+      if (docData.warrantyExpiresAt) {
+        const parsed = parseDateBr(docData.warrantyExpiresAt);
+        if (parsed) return parsed;
+      }
+      const base = parseDateBr(docData.completedDate) || parseDateBr(docData.scheduledDate);
+      if (!base) return null;
+      const days = parseWarrantyDays(docData.warranty);
+      return new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+    };
+    const getWarrantyWaitMs = () => {
+      if (!docData) return 0;
+      const compMs = Number(docData.completedAtMillis || 0);
+      if (compMs > 0) {
+        return Math.max(0, (compMs + WARRANTY_WAIT_MS) - Date.now());
+      }
+      if (docData.completedDate && docData.completedDate === fmtDate(new Date()) && Number(docData.docUpdateTimeMs || 0) > 0) {
+        return Math.max(0, (docData.docUpdateTimeMs + WARRANTY_WAIT_MS) - Date.now());
+      }
+      return 0;
+    };
+    const formatRemaining24h = (ms) => {
+      const totalMin = Math.max(1, Math.ceil(ms / 60000));
+      const hours = Math.floor(totalMin / 60);
+      const mins = totalMin % 60;
+      if (hours <= 0) return `${mins} min`;
+      if (mins === 0) return `${hours}h`;
+      return `${hours}h ${mins}min`;
+    };
+    const buildWaLink = (phone, message) => {
+      const digits = String(phone || "").replace(/\D/g, "");
+      if (!digits) return "";
+      const full = digits.length <= 11 ? `55${digits}` : digits;
+      return `https://wa.me/${full}?text=${encodeURIComponent(message)}`;
+    };
 
     function showError(msg) {
       document.getElementById("loading").classList.add("hidden");
@@ -181,7 +1115,17 @@
 
     function renderCalendar() {
       const monthNames = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+      const today = getTodayStart();
+      const todayBr = fmtDate(today);
+      if (viewYear < today.getFullYear() || (viewYear === today.getFullYear() && viewMonth < today.getMonth())) {
+        viewYear = today.getFullYear();
+        viewMonth = today.getMonth();
+      }
+      const hintEl = document.getElementById("scheduleHint");
+      if (hintEl) hintEl.textContent = `Escolha uma data a partir de hoje (${todayBr}) e um horário livre.`;
       document.getElementById("monthLabel").textContent = `${monthNames[viewMonth]} de ${viewYear}`;
+      document.getElementById("prevMonth").disabled =
+        viewYear < today.getFullYear() || (viewYear === today.getFullYear() && viewMonth <= today.getMonth());
       const grid = document.getElementById("calGrid");
       grid.innerHTML = "";
       ["D","S","T","Q","Q","S","S"].forEach(l => {
@@ -192,21 +1136,38 @@
       });
       const first = new Date(viewYear, viewMonth, 1);
       const maxDay = new Date(viewYear, viewMonth + 1, 0).getDate();
+      if (selectedDate && isBeforeToday(parseDateBr(selectedDate))) {
+        selectedDate = "";
+        selectedTime = "";
+      }
+      const allSlots = generateSlots(docData.startHour, docData.endHour, docData.slotIntervalMinutes);
       for (let i = 0; i < first.getDay(); i++) grid.appendChild(document.createElement("div"));
       for (let day = 1; day <= maxDay; day++) {
         const d = new Date(viewYear, viewMonth, day);
+        if (d.getTime() < today.getTime()) {
+          const empty = document.createElement("div");
+          empty.style.height = "44px";
+          grid.appendChild(empty);
+          continue;
+        }
         const dateBr = fmtDate(d);
-        const allowed = docData.workDays.includes(calDow(d));
+        const isToday = dateBr === todayBr;
+        const hasFutureSlots = !isToday || allSlots.some(t => !isPastTimeToday(dateBr, t));
+        const allowed = docData.workDays.includes(calDow(d)) && hasFutureSlots;
         const btn = document.createElement("button");
-        btn.className = "cal-day" + (dateBr === selectedDate ? " selected" : "");
+        btn.type = "button";
+        btn.className = "cal-day" + (dateBr === selectedDate && allowed ? " selected" : "") + (isToday ? " today" : "");
         btn.textContent = day;
         btn.disabled = !allowed;
-        btn.onclick = () => {
-          selectedDate = dateBr;
-          selectedTime = "";
-          renderCalendar();
-          renderSlots();
-        };
+        if (allowed) {
+          btn.onclick = () => {
+            selectedDate = dateBr;
+            selectedTime = "";
+            document.getElementById("schedError").classList.add("hidden");
+            renderCalendar();
+            renderSlots();
+          };
+        }
         grid.appendChild(btn);
       }
     }
@@ -220,14 +1181,34 @@
         return;
       }
       title.textContent = `Horários para ${selectedDate}`;
-      const slots = generateSlots(docData.startHour, docData.endHour, docData.slotIntervalMinutes);
+      const slots = generateSlots(docData.startHour, docData.endHour, docData.slotIntervalMinutes)
+        .filter(time => !isPastTimeToday(selectedDate, time));
+      if (!slots.length) {
+        const empty = document.createElement("div");
+        empty.style.gridColumn = "1 / -1";
+        empty.style.fontSize = "13px";
+        empty.style.color = "var(--muted)";
+        empty.textContent = "Não há mais horários disponíveis hoje. Escolha o próximo dia.";
+        grid.appendChild(empty);
+        return;
+      }
       slots.forEach(time => {
-        const booked = docData.bookedSlots.includes(`${selectedDate}_${time}`);
+        const slotKey = `${selectedDate}_${time}`;
+        const isCurrentOwn = isRescheduleMode && selectedDate === docData.scheduledDate && time === docData.scheduledTime;
+        const booked = docData.bookedSlots.includes(slotKey) || isCurrentOwn;
         const btn = document.createElement("button");
+        btn.type = "button";
         btn.className = "slot" + (time === selectedTime && !booked ? " selected" : "");
         btn.disabled = booked;
-        btn.innerHTML = `${time}<small>${booked ? "Ocupado" : (time === selectedTime ? "Escolhido" : "Livre")}</small>`;
+        const label = isCurrentOwn ? "Atual" : (booked ? "Ocupado" : (time === selectedTime ? "Escolhido" : "Livre"));
+        btn.innerHTML = `${time}<small>${label}</small>`;
         btn.onclick = () => {
+          if (isPastTimeToday(selectedDate, time)) {
+            selectedTime = "";
+            renderCalendar();
+            renderSlots();
+            return;
+          }
           selectedTime = time;
           document.getElementById("schedError").classList.add("hidden");
           renderSlots();
@@ -236,17 +1217,261 @@
       });
     }
 
-    function showApprovedBox(date, time) {
+    function openScheduleView(reschedule) {
+      isRescheduleMode = reschedule;
+      document.getElementById("detailsStep").classList.add("hidden");
+      document.getElementById("statusApproved").classList.add("hidden");
+      document.getElementById("warrantyCard").classList.add("hidden");
+      document.getElementById("schedError").classList.add("hidden");
+      document.getElementById("scheduleTitle").textContent = reschedule
+        ? "Reagendar execução do serviço"
+        : "Agendar execução do serviço";
+      const confirmBtn = document.getElementById("btnConfirmSchedule");
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = reschedule ? "Confirmar novo horário" : "Confirmar agendamento";
+      document.getElementById("btnBackToDetails").textContent = reschedule ? "Cancelar reagendamento" : "Voltar para a descrição";
+
+      const today = getTodayStart();
+      if (viewYear < today.getFullYear() || (viewYear === today.getFullYear() && viewMonth < today.getMonth())) {
+        viewYear = today.getFullYear();
+        viewMonth = today.getMonth();
+      }
+      if (reschedule || !selectedDate || isBeforeToday(parseDateBr(selectedDate))) {
+        const allSlots = generateSlots(docData.startHour, docData.endHour, docData.slotIntervalMinutes);
+        selectedDate = "";
+        for (let offset = 0; offset < 60; offset++) {
+          const cand = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+          const candBr = fmtDate(cand);
+          if (!docData.workDays.includes(calDow(cand))) continue;
+          const hasFree = allSlots.some(t =>
+            !isPastTimeToday(candBr, t) &&
+            !docData.bookedSlots.includes(`${candBr}_${t}`) &&
+            !(reschedule && candBr === docData.scheduledDate && t === docData.scheduledTime)
+          );
+          if (hasFree) {
+            selectedDate = candBr;
+            viewYear = cand.getFullYear();
+            viewMonth = cand.getMonth();
+            break;
+          }
+        }
+        selectedTime = "";
+      }
+      document.getElementById("scheduleCard").classList.remove("hidden");
+      renderCalendar();
+      renderSlots();
+      renderAdvancePaymentUI();
+    }
+
+    function showApprovedBox() {
       document.getElementById("detailsStep").classList.add("hidden");
       document.getElementById("scheduleCard").classList.add("hidden");
+      document.getElementById("warrantyCard").classList.add("hidden");
+
       const box = document.getElementById("statusApproved");
-      box.innerHTML = `Aprovação confirmada!<p>Execução agendada para <strong>${date}</strong> às <strong>${time}</strong>.<br>Você já pode fechar esta página.</p>`;
-      box.classList.remove("hidden");
+      const osStatus = docData.workOrderStatus || "";
+      const waLinkBase = (txt) => buildWaLink(docData.businessPhone, txt);
+
+      const advanceSummaryHtml = buildAdvanceSummaryHtml();
+
+      if (warrantyRefreshTimer) {
+        clearInterval(warrantyRefreshTimer);
+        warrantyRefreshTimer = null;
+      }
+
+      if (osStatus === "COMPLETED") {
+        const expiryDate = getEffectiveWarrantyExpiry();
+        const todayStart = getTodayStart();
+        const isWarrantyActive = expiryDate && todayStart.getTime() <= expiryDate.getTime();
+        const remainingDays = expiryDate
+          ? Math.max(0, Math.round((expiryDate.getTime() - todayStart.getTime()) / 86400000))
+          : 0;
+        const expiryStr = expiryDate ? fmtDate(expiryDate) : "";
+        const compStr = docData.completedDate ? escHtml(docData.completedDate) : escHtml(docData.scheduledDate);
+        const finalPayHtml = buildFinalPaymentHtml();
+
+        let claimHtml = "";
+        if (docData.warrantyClaimStatus === "OPEN") {
+          claimHtml = `<div class="notice-box notice-amber">
+            <strong>Solicitação de garantia enviada</strong><br>
+            Registrada em ${escHtml(docData.warrantyClaimDate || "hoje")} (${docData.warrantyClaimPhotoCount || 0} foto(s)).<br>
+            <em>"${escHtml(docData.warrantyClaimDescription)}"</em>
+          </div>`;
+        } else if (docData.warrantyClaimStatus === "IN_PROGRESS") {
+          claimHtml = `<div class="notice-box notice-amber">
+            <strong>Garantia em atendimento</strong><br>
+            O profissional está cuidando da sua solicitação de ${escHtml(docData.warrantyClaimDate || "")}.
+          </div>`;
+        } else if (docData.warrantyClaimStatus === "RESOLVED") {
+          claimHtml = `<div class="notice-box notice-green">
+            <strong>Acionamento anterior concluído</strong><br>
+            Caso precise de novo suporte dentro do prazo original, você pode acionar novamente.
+          </div>`;
+        }
+
+        const waMsg = `Olá! Gostaria de falar sobre o serviço concluído ${docData.codeLabel} (${docData.serviceType}).`;
+        const waUrl = waLinkBase(waMsg);
+
+        if (isWarrantyActive) {
+          const waitMs = getWarrantyWaitMs();
+          const isWarrantyUnlocked = waitMs <= 0;
+          const warrantyBtnHtml = isWarrantyUnlocked
+            ? `<button type="button" class="btn-warranty" id="btnOpenWarranty">${docData.warrantyClaimStatus === "OPEN" ? "Enviar nova solicitação de garantia" : "Acionar Garantia"}</button>`
+            : `<button type="button" class="btn-warranty" id="btnOpenWarranty" disabled>Acionar Garantia (aguarde 24h)</button>
+               <div class="notice-box notice-amber" id="warrantyWaitNotice">
+                 <strong>Carência de 24 horas:</strong> o acionamento da garantia é liberado 24 horas após a conclusão do serviço (faltam <strong>${formatRemaining24h(waitMs)}</strong>).
+               </div>`;
+
+          box.innerHTML = `
+            <div class="status-box status-approved">
+              Serviço concluído!
+              <p>Finalizado em <strong>${compStr}</strong>.<br>
+              Garantia válida até <strong>${expiryStr}</strong> (${remainingDays} ${remainingDays === 1 ? "dia restante" : "dias restantes"}).</p>
+            </div>
+            ${advanceSummaryHtml}
+            ${finalPayHtml}
+            ${claimHtml}
+            <div class="notice-box" style="background:#F0F6FC;color:var(--navy);">
+              O prazo de garantia conta a partir da conclusão original do serviço e não se renova após atendimento de garantia.
+            </div>
+            ${warrantyBtnHtml}
+            ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+          `;
+          box.classList.remove("hidden");
+          bindAdvanceReviewActions();
+          bindFinalPaymentActions();
+          const wBtn = document.getElementById("btnOpenWarranty");
+          if (wBtn && isWarrantyUnlocked) {
+            wBtn.onclick = () => {
+              document.getElementById("statusApproved").classList.add("hidden");
+              document.getElementById("warrantyError").classList.add("hidden");
+              document.getElementById("warrantyExpiryHint").textContent =
+                `Garantia original válida até ${expiryStr} (${remainingDays} dia(s) restante(s)). O prazo não se renova após o atendimento.`;
+              document.getElementById("warrantyCard").classList.remove("hidden");
+            };
+          } else if (!isWarrantyUnlocked) {
+            warrantyRefreshTimer = setInterval(() => {
+              const rem = getWarrantyWaitMs();
+              if (rem <= 0) {
+                clearInterval(warrantyRefreshTimer);
+                warrantyRefreshTimer = null;
+                showApprovedBox();
+              } else {
+                const notice = document.getElementById("warrantyWaitNotice");
+                if (notice) {
+                  notice.innerHTML = `<strong>Carência de 24 horas:</strong> o acionamento da garantia é liberado 24 horas após a conclusão do serviço (faltam <strong>${formatRemaining24h(rem)}</strong>).`;
+                }
+              }
+            }, 30000);
+          }
+        } else {
+          box.innerHTML = `
+            <div class="status-box status-info">
+              Serviço concluído!
+              <p>Finalizado em <strong>${compStr}</strong>.</p>
+            </div>
+            ${advanceSummaryHtml}
+            ${finalPayHtml}
+            ${claimHtml}
+            <button type="button" class="btn-warranty" disabled>Acionar Garantia</button>
+            <div class="notice-box notice-red">
+              <strong>Garantia vencida</strong>${expiryStr ? ` em <strong>${expiryStr}</strong>.` : "."}<br>
+              Caso precise de novo atendimento, fale diretamente pelo WhatsApp.
+            </div>
+            ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+          `;
+          box.classList.remove("hidden");
+          bindAdvanceReviewActions();
+          bindFinalPaymentActions();
+        }
+        return;
+      }
+
+      if (osStatus === "IN_PROGRESS" || osStatus === "WAITING_MATERIAL") {
+        const waUrl = waLinkBase(`Olá! Gostaria de falar sobre o serviço em andamento ${docData.codeLabel} (${docData.serviceType}).`);
+        const statusDesc = osStatus === "WAITING_MATERIAL"
+          ? "Seu serviço está pausado aguardando material."
+          : "Seu serviço já foi iniciado e está em andamento.";
+        box.innerHTML = `
+          <div class="status-box status-info">
+            Serviço em andamento
+            <p>${statusDesc}<br>Por isso, o reagendamento pelo link não está mais disponível.</p>
+          </div>
+          ${advanceSummaryHtml}
+          ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+        `;
+        box.classList.remove("hidden");
+        bindAdvanceReviewActions();
+        return;
+      }
+
+      if (osStatus === "CANCELLED") {
+        box.innerHTML = `
+          <div class="status-box status-rejected">
+            Serviço cancelado
+            <p>Esta ordem de serviço foi cancelada. Em caso de dúvidas, entre em contato com o profissional.</p>
+          </div>
+        `;
+        box.classList.remove("hidden");
+        return;
+      }
+
+      // SCHEDULED or empty workOrderStatus -> allow Reschedule when unlocked by technician OR > 24h away
+      const schedMs = parseDateTimeMillis(docData.scheduledDate, docData.scheduledTime);
+      const isTechnicianUnlocked = Boolean(docData.rescheduleUnlocked);
+      const canReschedule = isTechnicianUnlocked || (schedMs !== null && (schedMs - Date.now()) > RESCHEDULE_CUTOFF_MS);
+      const schedSummary = docData.scheduledDate
+        ? (docData.scheduledTime ? `${docData.scheduledDate} às ${docData.scheduledTime}` : docData.scheduledDate)
+        : "novo agendamento";
+      const waUrl = waLinkBase(`Olá! Gostaria de conversar sobre o agendamento do serviço ${docData.codeLabel} (${schedSummary}).`);
+
+      if (isTechnicianUnlocked) {
+        box.innerHTML = `
+          <div class="status-box status-info">
+            Reagendamento liberado!
+            <p>Houve um imprevisto no atendimento anterior e o profissional liberou este mesmo link para você escolher uma nova data e horário disponível.</p>
+          </div>
+          ${advanceSummaryHtml}
+          <button type="button" class="btn-reschedule" id="btnReschedule">Escolher nova data e horário</button>
+          ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+        `;
+        box.classList.remove("hidden");
+        document.getElementById("btnReschedule").onclick = () => openScheduleView(true);
+        bindAdvanceReviewActions();
+      } else if (canReschedule) {
+        box.innerHTML = `
+          <div class="status-box status-approved">
+            Aprovação confirmada!
+            <p>Execução agendada para <strong>${escHtml(docData.scheduledDate)}</strong> às <strong>${escHtml(docData.scheduledTime)}</strong>.</p>
+          </div>
+          ${advanceSummaryHtml}
+          <button type="button" class="btn-reschedule" id="btnReschedule">Reagendar data/horário</button>
+          <p style="margin:8px 0 0;font-size:12px;color:var(--muted);text-align:center;">Permitido com pelo menos 24 horas de antecedência.</p>
+          ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+        `;
+        box.classList.remove("hidden");
+        document.getElementById("btnReschedule").onclick = () => openScheduleView(true);
+        bindAdvanceReviewActions();
+      } else {
+        box.innerHTML = `
+          <div class="status-box status-approved">
+            Aprovação confirmada!
+            <p>Execução agendada para <strong>${escHtml(docData.scheduledDate)}</strong> às <strong>${escHtml(docData.scheduledTime)}</strong>.</p>
+          </div>
+          ${advanceSummaryHtml}
+          <button type="button" class="btn-reschedule" disabled>Reagendar data/horário</button>
+          <div class="notice-box notice-amber">
+            Faltam menos de 24 horas para o atendimento agendado. Para solicitar alteração de horário, fale diretamente pelo WhatsApp.
+          </div>
+          ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
+        `;
+        box.classList.remove("hidden");
+        bindAdvanceReviewActions();
+      }
     }
 
     async function patchQuote(fields, maskPaths) {
       const docName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
-      const fieldTransforms = [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }];
       const body = {
         writes: [{
           update: {
@@ -256,7 +1481,7 @@
           updateMask: {
             fieldPaths: maskPaths.filter(p => p !== "updatedAt"),
           },
-          updateTransforms: fieldTransforms,
+          updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
         }],
       };
       const res = await fetch(`${BASE_URL}:commit`, {
@@ -264,17 +1489,217 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Não foi possível registrar sua resposta. O horário pode já estar ocupado ou a senha está inválida.");
+      if (!res.ok) throw new Error("Não foi possível registrar sua solicitação. O horário pode estar ocupado ou a senha está inválida.");
     }
+
+    function compressImageToJpegDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Erro ao ler a imagem."));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Arquivo de imagem inválido."));
+          img.onload = () => {
+            const tryEncode = (maxSide, quality) => {
+              let w = img.width;
+              let h = img.height;
+              if (Math.max(w, h) > maxSide) {
+                if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+                else { w = Math.round((w * maxSide) / h); h = maxSide; }
+              }
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.max(1, w);
+              canvas.height = Math.max(1, h);
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              return canvas.toDataURL("image/jpeg", quality);
+            };
+            let url = tryEncode(800, 0.62);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) url = tryEncode(640, 0.5);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) url = tryEncode(500, 0.42);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) {
+              reject(new Error("Uma das fotos ficou muito grande. Tente outra imagem."));
+            } else {
+              resolve(url);
+            }
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderWarrantyPhotos() {
+      const grid = document.getElementById("warrantyPhotoGrid");
+      const statusEl = document.getElementById("warrantyPhotoStatus");
+      grid.innerHTML = "";
+      warrantyPhotos.forEach((dataUrl, idx) => {
+        const wrap = document.createElement("div");
+        wrap.className = "photo-thumb";
+        const img = document.createElement("img");
+        img.src = dataUrl;
+        img.alt = `Foto ${idx + 1}`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "photo-remove";
+        rm.textContent = "×";
+        rm.setAttribute("aria-label", `Remover foto ${idx + 1}`);
+        rm.onclick = () => {
+          warrantyPhotos.splice(idx, 1);
+          renderWarrantyPhotos();
+        };
+        wrap.appendChild(img);
+        wrap.appendChild(rm);
+        grid.appendChild(wrap);
+      });
+      statusEl.textContent = warrantyPhotos.length
+        ? `${warrantyPhotos.length} de ${MAX_WARRANTY_PHOTOS} foto(s) adicionada(s).`
+        : "";
+    }
+
+    document.getElementById("warrantyPhotosInput").addEventListener("change", async (e) => {
+      const err = document.getElementById("warrantyError");
+      err.classList.add("hidden");
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (!files.length) return;
+      const remainingSlots = MAX_WARRANTY_PHOTOS - warrantyPhotos.length;
+      if (remainingSlots <= 0) {
+        err.textContent = `Você pode enviar no máximo ${MAX_WARRANTY_PHOTOS} fotos.`;
+        err.classList.remove("hidden");
+        return;
+      }
+      const statusEl = document.getElementById("warrantyPhotoStatus");
+      statusEl.textContent = "Otimizando fotos...";
+      const toProcess = files.slice(0, remainingSlots);
+      for (const file of toProcess) {
+        try {
+          const dataUrl = await compressImageToJpegDataUrl(file);
+          warrantyPhotos.push(dataUrl);
+        } catch (ex) {
+          err.textContent = ex.message || "Erro ao processar uma das fotos.";
+          err.classList.remove("hidden");
+        }
+      }
+      if (files.length > remainingSlots) {
+        err.textContent = `Apenas as primeiras ${MAX_WARRANTY_PHOTOS} fotos foram adicionadas.`;
+        err.classList.remove("hidden");
+      }
+      renderWarrantyPhotos();
+    });
+
+    document.getElementById("btnBackFromWarranty").onclick = () => {
+      document.getElementById("warrantyCard").classList.add("hidden");
+      showApprovedBox();
+    };
+
+    document.getElementById("btnSubmitWarranty").onclick = async () => {
+      const err = document.getElementById("warrantyError");
+      err.classList.add("hidden");
+      const desc = document.getElementById("warrantyDesc").value.trim();
+      if (desc.length < 3) {
+        err.textContent = "Descreva o problema com pelo menos 3 caracteres.";
+        err.classList.remove("hidden");
+        return;
+      }
+      const waitMs = getWarrantyWaitMs();
+      if (waitMs > 0) {
+        err.textContent = `A garantia só pode ser acionada 24 horas após a conclusão (faltam ${formatRemaining24h(waitMs)}).`;
+        err.classList.remove("hidden");
+        return;
+      }
+      const expiryDate = getEffectiveWarrantyExpiry();
+      if (expiryDate && getTodayStart().getTime() > expiryDate.getTime()) {
+        err.textContent = `A garantia venceu em ${fmtDate(expiryDate)}.`;
+        err.classList.remove("hidden");
+        return;
+      }
+      const btn = document.getElementById("btnSubmitWarranty");
+      btn.disabled = true;
+      btn.textContent = "Enviando...";
+      const claimId = `w_${Date.now()}`;
+      const claimDate = fmtDateTimeNow();
+      const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+
+      const writes = [{
+        update: {
+          name: parentDocName,
+          fields: {
+            warrantyClaimStatus: { stringValue: "OPEN" },
+            warrantyClaimId: { stringValue: claimId },
+            warrantyClaimDescription: { stringValue: desc.slice(0, 1500) },
+            warrantyClaimDate: { stringValue: claimDate },
+            warrantyClaimPhotoCount: { integerValue: String(warrantyPhotos.length) },
+            accessCodeAttempt: { stringValue: verifiedPin },
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            "warrantyClaimStatus",
+            "warrantyClaimId",
+            "warrantyClaimDescription",
+            "warrantyClaimDate",
+            "warrantyClaimPhotoCount",
+            "accessCodeAttempt",
+          ],
+        },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      }];
+
+      warrantyPhotos.forEach((dataUrl, idx) => {
+        writes.push({
+          update: {
+            name: `${parentDocName}/warrantyPhotos/${idx}`,
+            fields: {
+              claimId: { stringValue: claimId },
+              dataUrl: { stringValue: dataUrl },
+              accessCodeAttempt: { stringValue: verifiedPin },
+            },
+          },
+          updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+        });
+      });
+
+      try {
+        const res = await fetch(`${BASE_URL}:commit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ writes }),
+        });
+        if (!res.ok) throw new Error("Não foi possível enviar o acionamento de garantia. Tente novamente.");
+        docData.warrantyClaimStatus = "OPEN";
+        docData.warrantyClaimId = claimId;
+        docData.warrantyClaimDescription = desc;
+        docData.warrantyClaimDate = claimDate;
+        docData.warrantyClaimPhotoCount = warrantyPhotos.length;
+        warrantyPhotos = [];
+        document.getElementById("warrantyDesc").value = "";
+        renderWarrantyPhotos();
+        showApprovedBox();
+      } catch (ex) {
+        btn.disabled = false;
+        btn.textContent = "Enviar acionamento de garantia";
+        err.textContent = ex.message || "Erro ao enviar solicitação.";
+        err.classList.remove("hidden");
+      }
+    };
 
     async function init() {
       if (!token) { showError("Link inválido: token do orçamento não informado."); return; }
       try {
-        const res = await fetch(`${BASE_URL}/publicQuotes/${encodeURIComponent(token)}`);
+        const res = await fetch(`${BASE_URL}/publicQuotes/${encodeURIComponent(token)}`, { cache: "no-store" });
         if (!res.ok) { showError("Orçamento não encontrado ou link expirado."); return; }
         const json = await res.json();
         const f = json.fields || {};
+        const codeLabel = `ORC #${String(getNum(f, "quoteNumber")).padStart(4, "0")}`;
         docData = {
+          codeLabel,
+          businessName: getStr(f, "businessName") || "Lidaly",
+          businessPhone: getStr(f, "businessPhone"),
+          businessPixKey: getStr(f, "businessPixKey"),
+          businessPixKeyType: getStr(f, "businessPixKeyType"),
+          serviceType: getStr(f, "serviceType"),
+          totalValue: getNum(f, "totalValue"),
           status: getStr(f, "status"),
           scheduledDate: getStr(f, "scheduledDate"),
           scheduledTime: getStr(f, "scheduledTime"),
@@ -284,29 +1709,67 @@
           slotIntervalMinutes: getNum(f, "slotIntervalMinutes") || 60,
           bookedSlots: getArr(f, "bookedSlots"),
           accessCodeHash: getStr(f, "accessCodeHash").toLowerCase(),
+          warranty: getStr(f, "warranty"),
+          workOrderStatus: getStr(f, "workOrderStatus"),
+          completedDate: getStr(f, "completedDate"),
+          completedAtMillis: getNum(f, "completedAtMillis"),
+          docUpdateTimeMs: Date.parse(json.updateTime || "") || 0,
+          warrantyExpiresAt: getStr(f, "warrantyExpiresAt"),
+          rescheduleUnlocked: getBool(f, "rescheduleUnlocked", false),
+          advancePaymentPercent: getNum(f, "advancePaymentPercent"),
+          advancePaymentAmount: getNum(f, "advancePaymentAmount"),
+          advancePaymentMethod: getStr(f, "advancePaymentMethod"),
+          advanceReceiptStatus: getStr(f, "advanceReceiptStatus"),
+          advanceReceiptName: getStr(f, "advanceReceiptName"),
+          advanceReceiptMime: getStr(f, "advanceReceiptMime"),
+          paidAmount: getNum(f, "paidAmount"),
+          paymentStatus: getStr(f, "paymentStatus") || "PENDING",
+          finalPaymentMethod: getStr(f, "finalPaymentMethod"),
+          finalPaymentAmount: getNum(f, "finalPaymentAmount"),
+          finalReceiptStatus: getStr(f, "finalReceiptStatus"),
+          finalReceiptName: getStr(f, "finalReceiptName"),
+          finalReceiptMime: getStr(f, "finalReceiptMime"),
+          warrantyClaimStatus: getStr(f, "warrantyClaimStatus"),
+          warrantyClaimId: getStr(f, "warrantyClaimId"),
+          warrantyClaimDescription: getStr(f, "warrantyClaimDescription"),
+          warrantyClaimDate: getStr(f, "warrantyClaimDate"),
+          warrantyClaimPhotoCount: getNum(f, "warrantyClaimPhotoCount"),
         };
 
-        document.getElementById("codeBadge").textContent = `ORC #${String(getNum(f, "quoteNumber")).padStart(4, "0")}`;
-        document.getElementById("bizName").textContent = getStr(f, "businessName") || "Autônomo Pro";
+        document.getElementById("codeBadge").textContent = codeLabel;
+        document.getElementById("bizName").textContent = getStr(f, "businessName") || "Lidaly";
         document.getElementById("bizTrade").textContent = getStr(f, "businessTrade");
         document.getElementById("clientName").textContent = getStr(f, "clientName");
-        document.getElementById("serviceType").textContent = getStr(f, "serviceType");
+        document.getElementById("serviceType").textContent = docData.serviceType;
+
+        const showMaterialPrices = getBool(f, "showMaterialPrices", true);
+        const showLaborValue = getBool(f, "showLaborValue", true);
 
         const desc = getStr(f, "description");
         if (desc) { document.getElementById("description").textContent = desc; document.getElementById("descWrap").classList.remove("hidden"); }
-        const mat = getStr(f, "materials");
-        if (mat) { document.getElementById("materials").textContent = mat; document.getElementById("matWrap").classList.remove("hidden"); }
+        const rawMat = getStr(f, "materials");
+        const displayMat = showMaterialPrices ? rawMat : stripMaterialPrices(rawMat);
+        if (displayMat) { document.getElementById("materials").textContent = displayMat; document.getElementById("matWrap").classList.remove("hidden"); }
 
-        document.getElementById("laborValue").textContent = brl(getNum(f, "laborValue"));
-        const matTot = getNum(f, "materialsTotal");
-        if (matTot > 0) { document.getElementById("materialsTotal").textContent = brl(matTot); document.getElementById("matTotalRow").classList.remove("hidden"); }
+        const laborRow = document.getElementById("laborRow");
+        const laborVal = getNum(f, "laborValue");
         const trav = getNum(f, "travelFee");
-        if (trav > 0) { document.getElementById("travelFee").textContent = brl(trav); document.getElementById("travelRow").classList.remove("hidden"); }
+        const laborCombined = laborVal + trav;
+        const matTot = getNum(f, "materialsTotal");
+        const showBreakdown = showLaborValue && (showMaterialPrices || matTot <= 0);
+        if (showBreakdown && laborCombined > 0) {
+          document.getElementById("laborValue").textContent = brl(laborCombined);
+          laborRow.classList.remove("hidden");
+        } else {
+          laborRow.classList.add("hidden");
+        }
+        if (showMaterialPrices && matTot > 0) { document.getElementById("materialsTotal").textContent = brl(matTot); document.getElementById("matTotalRow").classList.remove("hidden"); }
+        // Taxa de deslocamento nunca é exibida separadamente para o cliente (já somada à mão de obra).
+        document.getElementById("travelRow").classList.add("hidden");
         document.getElementById("totalValue").textContent = brl(getNum(f, "totalValue"));
         const term = getStr(f, "executionTerm");
         if (term) { document.getElementById("execTerm").textContent = term; document.getElementById("termRow").classList.remove("hidden"); }
-        const war = getStr(f, "warranty");
-        if (war) { document.getElementById("warranty").textContent = war; document.getElementById("warrantyRow").classList.remove("hidden"); }
+        if (docData.warranty) { document.getElementById("warranty").textContent = docData.warranty; document.getElementById("warrantyRow").classList.remove("hidden"); }
 
         document.getElementById("loading").classList.add("hidden");
         document.getElementById("content").classList.remove("hidden");
@@ -343,7 +1806,7 @@
       document.getElementById("pinCard").classList.add("hidden");
 
       if (docData.status === "APPROVED") {
-        showApprovedBox(docData.scheduledDate, docData.scheduledTime);
+        showApprovedBox();
       } else if (docData.status === "REJECTED") {
         document.getElementById("statusRejected").classList.remove("hidden");
       } else {
@@ -352,23 +1815,23 @@
       }
     };
 
-    document.getElementById("prevMonth").onclick = () => { if (--viewMonth < 0) { viewMonth = 11; viewYear--; } renderCalendar(); };
+    document.getElementById("prevMonth").onclick = () => {
+      const today = getTodayStart();
+      if (viewYear < today.getFullYear() || (viewYear === today.getFullYear() && viewMonth <= today.getMonth())) return;
+      if (--viewMonth < 0) { viewMonth = 11; viewYear--; }
+      renderCalendar();
+    };
     document.getElementById("nextMonth").onclick = () => { if (++viewMonth > 11) { viewMonth = 0; viewYear++; } renderCalendar(); };
 
-    document.getElementById("btnApprove").onclick = () => {
-      document.getElementById("detailsStep").classList.add("hidden");
-      document.getElementById("scheduleCard").classList.remove("hidden");
-      if (!selectedDate) {
-        const today = new Date();
-        if (docData.workDays.includes(calDow(today))) selectedDate = fmtDate(today);
-      }
-      renderCalendar();
-      renderSlots();
-    };
+    document.getElementById("btnApprove").onclick = () => openScheduleView(false);
 
     document.getElementById("btnBackToDetails").onclick = () => {
       document.getElementById("scheduleCard").classList.add("hidden");
-      document.getElementById("detailsStep").classList.remove("hidden");
+      if (isRescheduleMode) {
+        showApprovedBox();
+      } else {
+        document.getElementById("detailsStep").classList.remove("hidden");
+      }
     };
 
     document.getElementById("btnReject").onclick = async () => {
@@ -376,8 +1839,7 @@
         await patchQuote({
           status: { stringValue: "REJECTED" },
           accessCodeAttempt: { stringValue: verifiedPin },
-          updatedAt: { timestampValue: new Date().toISOString() },
-        }, ["status", "accessCodeAttempt", "updatedAt"]);
+        }, ["status", "accessCodeAttempt"]);
         document.getElementById("detailsStep").classList.add("hidden");
         document.getElementById("scheduleCard").classList.add("hidden");
         document.getElementById("statusRejected").classList.remove("hidden");
@@ -388,8 +1850,23 @@
 
     document.getElementById("btnConfirmSchedule").onclick = async () => {
       const err = document.getElementById("schedError");
+      err.classList.add("hidden");
       if (!selectedDate || !selectedTime) {
         err.textContent = "Selecione um dia e um horário livre.";
+        err.classList.remove("hidden");
+        return;
+      }
+      if (isBeforeToday(parseDateBr(selectedDate)) || isPastTimeToday(selectedDate, selectedTime)) {
+        err.textContent = "Essa data ou horário já passou segundo o relógio do aparelho. Escolha uma opção a partir de agora.";
+        err.classList.remove("hidden");
+        selectedTime = "";
+        if (isBeforeToday(parseDateBr(selectedDate))) selectedDate = "";
+        renderCalendar();
+        renderSlots();
+        return;
+      }
+      if (!isRescheduleMode && selectedAdvancePercent > 0 && selectedAdvanceMethod === "PIX" && (!advanceReceiptFile || !advanceReceiptFile.dataUrl)) {
+        err.textContent = "Para confirmar o agendamento com adiantamento via Pix, anexe a imagem ou PDF do comprovante acima.";
         err.classList.remove("hidden");
         return;
       }
@@ -397,21 +1874,178 @@
       btn.disabled = true;
       btn.textContent = "Confirmando...";
       try {
-        await patchQuote({
-          status: { stringValue: "APPROVED" },
-          scheduledDate: { stringValue: selectedDate },
-          scheduledTime: { stringValue: selectedTime },
-          accessCodeAttempt: { stringValue: verifiedPin },
-          updatedAt: { timestampValue: new Date().toISOString() },
-        }, ["status", "scheduledDate", "scheduledTime", "accessCodeAttempt", "updatedAt"]);
-        showApprovedBox(selectedDate, selectedTime);
+        if (isRescheduleMode) {
+          await patchQuote({
+            scheduledDate: { stringValue: selectedDate },
+            scheduledTime: { stringValue: selectedTime },
+            rescheduleUnlocked: { booleanValue: false },
+            accessCodeAttempt: { stringValue: verifiedPin },
+          }, ["scheduledDate", "scheduledTime", "rescheduleUnlocked", "accessCodeAttempt"]);
+          docData.scheduledDate = selectedDate;
+          docData.scheduledTime = selectedTime;
+          docData.rescheduleUnlocked = false;
+        } else {
+          const advPct = selectedAdvancePercent;
+          const advAmt = getAdvanceAmount();
+          const advMethod = advPct > 0 ? selectedAdvanceMethod : "";
+          const hasReceipt = advPct > 0 && advMethod === "PIX" && Boolean(advanceReceiptFile?.dataUrl);
+          const recStatus = hasReceipt ? "PENDING_REVIEW" : "";
+          const recName = hasReceipt ? advanceReceiptFile.fileName : "";
+          const recMime = hasReceipt ? advanceReceiptFile.mimeType : "";
+          const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+          const writes = [{
+            update: {
+              name: parentDocName,
+              fields: {
+                status: { stringValue: "APPROVED" },
+                scheduledDate: { stringValue: selectedDate },
+                scheduledTime: { stringValue: selectedTime },
+                advancePaymentPercent: { integerValue: String(advPct) },
+                advancePaymentAmount: { doubleValue: advAmt },
+                advancePaymentMethod: { stringValue: advMethod },
+                advanceReceiptStatus: { stringValue: recStatus },
+                advanceReceiptName: { stringValue: recName },
+                advanceReceiptMime: { stringValue: recMime },
+                accessCodeAttempt: { stringValue: verifiedPin },
+              },
+            },
+            updateMask: {
+              fieldPaths: [
+                "status",
+                "scheduledDate",
+                "scheduledTime",
+                "advancePaymentPercent",
+                "advancePaymentAmount",
+                "advancePaymentMethod",
+                "advanceReceiptStatus",
+                "advanceReceiptName",
+                "advanceReceiptMime",
+                "accessCodeAttempt",
+              ],
+            },
+            updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+          }];
+
+          if (hasReceipt) {
+            writes.push({
+              update: {
+                name: `${parentDocName}/advanceReceipts/receipt`,
+                fields: {
+                  fileName: { stringValue: recName },
+                  mimeType: { stringValue: recMime },
+                  dataUrl: { stringValue: advanceReceiptFile.dataUrl },
+                  accessCodeAttempt: { stringValue: verifiedPin },
+                },
+              },
+              updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+            });
+          }
+
+          const res = await fetch(`${BASE_URL}:commit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ writes }),
+          });
+          if (!res.ok) {
+            const errBody = await res.text().catch(() => "");
+            console.error("Firestore commit error:", res.status, errBody);
+            throw new Error("Não foi possível confirmar o agendamento. O horário pode estar ocupado ou a senha está inválida.");
+          }
+          docData.status = "APPROVED";
+          docData.scheduledDate = selectedDate;
+          docData.scheduledTime = selectedTime;
+          docData.advancePaymentPercent = advPct;
+          docData.advancePaymentAmount = advAmt;
+          docData.advancePaymentMethod = advMethod;
+          docData.advanceReceiptStatus = recStatus;
+          docData.advanceReceiptName = recName;
+          docData.advanceReceiptMime = recMime;
+          docData.workOrderStatus = "SCHEDULED";
+          advanceReceiptFile = null;
+        }
+        isRescheduleMode = false;
+        showApprovedBox();
       } catch (e) {
         btn.disabled = false;
-        btn.textContent = "Confirmar agendamento";
+        btn.textContent = isRescheduleMode ? "Confirmar novo horário" : "Confirmar agendamento";
         err.textContent = e.message;
         err.classList.remove("hidden");
       }
     };
+
+    document.querySelectorAll("#advancePresetPills .pay-pill").forEach(btn => {
+      btn.onclick = () => {
+        selectedAdvancePreset = btn.dataset.preset;
+        if (selectedAdvancePreset === "0") selectedAdvancePercent = 0;
+        else if (selectedAdvancePreset === "20") selectedAdvancePercent = 20;
+        else if (selectedAdvancePreset === "50") selectedAdvancePercent = 50;
+        else if (selectedAdvancePreset === "100") selectedAdvancePercent = 100;
+        else selectedAdvancePercent = Number(document.getElementById("customPercentRange").value || 30);
+        document.getElementById("schedError").classList.add("hidden");
+        renderAdvancePaymentUI();
+      };
+    });
+
+    document.getElementById("customPercentRange").addEventListener("input", (e) => {
+      selectedAdvancePercent = Number(e.target.value || 30);
+      renderAdvancePaymentUI();
+    });
+
+    document.querySelectorAll("#advanceMethodPills .pay-pill").forEach(btn => {
+      btn.onclick = () => {
+        selectedAdvanceMethod = btn.dataset.method;
+        document.getElementById("schedError").classList.add("hidden");
+        renderAdvancePaymentUI();
+      };
+    });
+
+    document.getElementById("advanceReceiptInput").addEventListener("change", async (e) => {
+      const statusEl = document.getElementById("advanceReceiptStatus");
+      const errEl = document.getElementById("schedError");
+      errEl.classList.add("hidden");
+      const file = (e.target.files || [])[0];
+      e.target.value = "";
+      if (!file) return;
+      statusEl.textContent = "Processando comprovante...";
+      try {
+        advanceReceiptFile = await processReceiptFile(file);
+        statusEl.textContent = "";
+      } catch (ex) {
+        advanceReceiptFile = null;
+        statusEl.textContent = "";
+        errEl.textContent = ex.message || "Erro ao ler o comprovante.";
+        errEl.classList.remove("hidden");
+      }
+      renderAdvanceReceiptPreview();
+    });
+
+    document.getElementById("btnCopyPix").onclick = async () => {
+      const codeEl = document.getElementById("pixCodeArea");
+      const statusEl = document.getElementById("pixCopyStatus");
+      try {
+        await navigator.clipboard.writeText(codeEl.value);
+        statusEl.textContent = "Código Pix copiado! Cole no app do seu banco.";
+        statusEl.classList.remove("hidden");
+      } catch (e) {
+        codeEl.select();
+        document.execCommand("copy");
+        statusEl.textContent = "Código Pix selecionado e copiado.";
+        statusEl.classList.remove("hidden");
+      }
+      setTimeout(() => statusEl.classList.add("hidden"), 3200);
+    };
+
+    // Atualiza calendário e horários automaticamente em tempo real enquanto a tela de agendamento está aberta
+    setInterval(() => {
+      const card = document.getElementById("scheduleCard");
+      if (docData && card && !card.classList.contains("hidden")) {
+        if (selectedTime && isPastTimeToday(selectedDate, selectedTime)) {
+          selectedTime = "";
+        }
+        renderCalendar();
+        renderSlots();
+      }
+    }, 15000);
 
     init();
   </script>

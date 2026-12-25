@@ -261,7 +261,7 @@ fun AuthScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Bolt,
-                                contentDescription = "Autônomo Pro",
+                                contentDescription = "Lidaly",
                                 tint = EmeraldSecondary,
                                 modifier = Modifier.size(30.dp),
                             )
@@ -270,7 +270,7 @@ fun AuthScreen(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Autônomo Pro",
+                            text = "Lidaly",
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
@@ -294,7 +294,7 @@ fun AuthScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_auth),
-                        contentDescription = "Ilustração Autônomo Pro",
+                        contentDescription = "Ilustração Lidaly",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )

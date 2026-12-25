@@ -1,13 +1,16 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdvanceReceiptStatus
 import com.example.data.AppRepository
 import com.example.data.Appointment
 import com.example.data.AppointmentStatus
 import com.example.data.CatalogMaterial
 import com.example.data.Client
+import com.example.data.Expense
 import com.example.data.FinanceSummary
 import com.example.data.PaymentStatus
 import com.example.data.PlanType
@@ -22,8 +25,10 @@ import com.example.data.UserProfile
 import com.example.data.ViaCepResponse
 import com.example.data.ViaCepService
 import com.example.data.WorkOrder
+import com.example.data.WorkOrderServiceMode
 import com.example.data.WorkOrderStatus
 import com.example.util.BrazilUtils
+import com.example.util.FileStorageHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +48,7 @@ class MainViewModel(
     private val repository: AppRepository,
     private val currentUserId: String,
     private val initialDisplayName: String?,
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -101,6 +107,9 @@ class MainViewModel(
     val appointmentsState: StateFlow<UiState<List<Appointment>>> =
         repository.observeAppointments(currentUserId).toUiStateFlow("agendamentos")
 
+    val expensesState: StateFlow<UiState<List<Expense>>> =
+        repository.observeExpenses(currentUserId).toUiStateFlow("despesas")
+
     val publicQuotesState: StateFlow<List<PublicQuote>> =
         repository.observePublicQuotesForOwner(currentUserId)
             .catch { emit(emptyList()) }
@@ -111,19 +120,27 @@ class MainViewModel(
             )
 
     private val syncingQuoteIds = mutableSetOf<String>()
+    private val lastSyncedRescheduleByOs = mutableMapOf<String, String>()
+    private val syncedPublicWorkOrderKey = mutableMapOf<String, String>()
+    private val syncedAdvanceReceiptByOs = mutableMapOf<String, String>()
+    private val syncedFinalPaymentByOs = mutableMapOf<String, String>()
 
     val financeSummary: StateFlow<FinanceSummary> = combine(
         _selectedMonth,
         workOrdersState,
         quotesState,
-    ) { month, ordersState, qState ->
+        expensesState,
+    ) { month, ordersState, qState, eState ->
         val orders = (ordersState as? UiState.Success)?.data.orEmpty()
         val quotes = (qState as? UiState.Success)?.data.orEmpty()
+        val expenses = (eState as? UiState.Success)?.data.orEmpty()
         val ordersInMonth = orders.filter { it.yearMonth == month }
+        val expensesInMonth = expenses.filter { it.yearMonth == month }
         val nonCancelled = ordersInMonth.filter { it.statusEnum != WorkOrderStatus.CANCELLED }
         val completed = nonCancelled.filter { it.statusEnum == WorkOrderStatus.COMPLETED }
-        val received = nonCancelled.filter { it.paymentEnum == PaymentStatus.RECEIVED }.sumOf { it.closedValue }
-        val toReceive = nonCancelled.filter { it.paymentEnum == PaymentStatus.PENDING }.sumOf { it.closedValue }
+        val received = nonCancelled.sumOf { it.effectivePaidAmount }
+        val toReceive = nonCancelled.sumOf { it.remainingAmount }
+        val expensesTotal = expensesInMonth.sumOf { it.amount }
         val pendingQuotes = quotes.filter { it.statusEnum == QuoteStatus.PENDING }.sumOf { it.totalValue }
         FinanceSummary(
             selectedMonth = month,
@@ -133,6 +150,9 @@ class MainViewModel(
             receivedTotal = received,
             toReceiveTotal = toReceive,
             ordersInMonth = ordersInMonth,
+            expensesTotal = expensesTotal,
+            netProfit = received - expensesTotal,
+            expensesInMonth = expensesInMonth,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -154,14 +174,24 @@ class MainViewModel(
                 _events.emit("Não foi possível inicializar seu perfil: ${it.localizedMessage}")
             }
         }
-        // Auto-sync external client approvals/rejections made through public quote links
+        // Auto-sync external client approvals/rejections, reschedules, and OS warranty state on public links
         viewModelScope.launch {
-            combine(publicQuotesState, quotesState) { pubs, qState ->
-                pubs to (qState as? UiState.Success)?.data.orEmpty()
-            }.collect { (pubs, quotes) ->
+            combine(publicQuotesState, quotesState, workOrdersState) { pubs, qState, osState ->
+                Triple(
+                    pubs,
+                    (qState as? UiState.Success)?.data.orEmpty(),
+                    (osState as? UiState.Success)?.data.orEmpty(),
+                )
+            }.collect { (pubs, quotes, workOrders) ->
                 val quotesById = quotes.associateBy { it.id }
+                val osById = workOrders.associateBy { it.id }
+                val osByQuoteId = workOrders.filter { !it.quoteId.isNullOrBlank() }.associateBy { it.quoteId!! }
                 pubs.forEach { pub ->
                     val local = quotesById[pub.quoteId] ?: return@forEach
+                    if (pub.statusEnum == QuoteStatus.PENDING) {
+                        syncingQuoteIds.remove(local.id)
+                        return@forEach
+                    }
                     if (local.statusEnum == QuoteStatus.PENDING &&
                         pub.statusEnum != QuoteStatus.PENDING &&
                         syncingQuoteIds.add(local.id)
@@ -169,10 +199,42 @@ class MainViewModel(
                         if (pub.statusEnum == QuoteStatus.APPROVED) {
                             val d = pub.scheduledDate?.takeIf { it.isNotBlank() } ?: BrazilUtils.currentDateBr()
                             val t = pub.scheduledTime.orEmpty()
-                            repository.approveQuoteAndCreateOs(local, currentProfile().nextOsNumber, d, t)
+                            val storedReceipt = if (pub.advancePaymentPercent > 0 && appContext != null) {
+                                val receiptData = repository.fetchAdvanceReceipt(pub.id).getOrNull()
+                                if (receiptData != null) {
+                                    FileStorageHelper.saveDataUrlReceiptToPrivateStorage(
+                                        context = appContext,
+                                        dataUrl = receiptData.dataUrl,
+                                        displayName = receiptData.fileName.ifBlank { pub.advanceReceiptName },
+                                        mimeType = receiptData.mimeType.ifBlank { pub.advanceReceiptMime },
+                                        uniqueKey = local.id,
+                                    ).getOrNull()
+                                } else null
+                            } else null
+                            val resolvedReceiptStatus = when {
+                                pub.advanceReceiptStatus.isNotBlank() -> pub.advanceReceiptStatus
+                                pub.advancePaymentPercent > 0 -> AdvanceReceiptStatus.PENDING_REVIEW.name
+                                else -> ""
+                            }
+                            repository.approveQuoteAndCreateOs(
+                                quote = local,
+                                currentNextOsNumber = currentProfile().nextOsNumber,
+                                scheduledDate = d,
+                                scheduledTime = t,
+                                advancePaymentPercent = pub.advancePaymentPercent,
+                                advancePaymentAmount = pub.advancePaymentAmount,
+                                advancePaymentMethod = pub.advancePaymentMethod,
+                                advanceReceiptStatus = resolvedReceiptStatus,
+                                paymentReceiptPath = storedReceipt?.path,
+                                paymentReceiptName = storedReceipt?.displayName ?: pub.advanceReceiptName.takeIf { it.isNotBlank() },
+                                paymentReceiptMime = storedReceipt?.mimeType ?: pub.advanceReceiptMime.takeIf { it.isNotBlank() },
+                            )
                                 .onSuccess {
                                     val timeLabel = if (t.isNotBlank()) " às $t" else ""
-                                    _events.emit("${local.displayCode} aprovado pelo cliente para $d$timeLabel! OS gerada automaticamente.")
+                                    val advNote = if (pub.advancePaymentAmount > 0.0) {
+                                        " Sinal informado: ${BrazilUtils.formatCurrency(pub.advancePaymentAmount)} (${pub.advancePaymentPercent}%) — confira o comprovante na OS."
+                                    } else ""
+                                    _events.emit("${local.displayCode} aprovado pelo cliente para $d$timeLabel! OS gerada automaticamente.$advNote")
                                 }
                                 .onFailure {
                                     syncingQuoteIds.remove(local.id)
@@ -182,6 +244,164 @@ class MainViewModel(
                             repository.rejectQuote(local.id)
                                 .onSuccess { _events.emit("${local.displayCode} foi recusado pelo cliente.") }
                                 .onFailure { syncingQuoteIds.remove(local.id) }
+                        }
+                        return@forEach
+                    }
+
+                    if (local.statusEnum == QuoteStatus.APPROVED && pub.statusEnum == QuoteStatus.APPROVED) {
+                        val linkedOs = local.linkedOsId?.takeIf { it.isNotBlank() }?.let { osById[it] }
+                            ?: osByQuoteId[local.id]
+                            ?: return@forEach
+
+                        // 1) Detect client-initiated reschedule on the public link
+                        val pubDate = pub.scheduledDate.orEmpty().trim()
+                        val pubTime = pub.scheduledTime.orEmpty().trim()
+                        val osDate = linkedOs.scheduledDate.trim()
+                        val osTime = linkedOs.scheduledTime.orEmpty().trim()
+                        val pubSec = pub.updatedAt?.seconds ?: 0L
+                        val osSec = linkedOs.updatedAt?.seconds ?: 0L
+                        if (linkedOs.statusEnum == WorkOrderStatus.SCHEDULED &&
+                            pubDate.isNotBlank() && pubTime.isNotBlank() &&
+                            (pubDate != osDate || pubTime != osTime) &&
+                            pubSec > osSec
+                        ) {
+                            val key = "$pubDate|$pubTime"
+                            if (lastSyncedRescheduleByOs[linkedOs.id] != key) {
+                                lastSyncedRescheduleByOs[linkedOs.id] = key
+                                repository.syncClientReschedule(local, linkedOs, pubDate, pubTime)
+                                    .onSuccess {
+                                        _events.emit("Cliente reagendou ${linkedOs.osNumber} para $pubDate às $pubTime!")
+                                    }
+                                    .onFailure {
+                                        _events.emit("Cliente tentou reagendar ${linkedOs.osNumber}, mas houve conflito: ${it.localizedMessage}")
+                                    }
+                            }
+                        }
+
+                        // 2) Sync new or re-uploaded client advance receipt when missing locally or after rejection
+                        val localReceiptFileExists = !linkedOs.paymentReceiptPath.isNullOrBlank() &&
+                            java.io.File(linkedOs.paymentReceiptPath).exists()
+                        val isReuploadedAfterReject = linkedOs.advanceReceiptEnum == AdvanceReceiptStatus.REJECTED &&
+                            pub.advanceReceiptEnum == AdvanceReceiptStatus.PENDING_REVIEW
+                        val isMissingPendingReceipt = pub.advanceReceiptEnum == AdvanceReceiptStatus.PENDING_REVIEW &&
+                            (!localReceiptFileExists || linkedOs.advanceReceiptEnum == AdvanceReceiptStatus.NONE)
+                        val isMissingConfirmedReceiptFile = pub.advanceReceiptEnum == AdvanceReceiptStatus.CONFIRMED &&
+                            !localReceiptFileExists
+                        if (appContext != null &&
+                            pub.advancePaymentAmount > 0.0 &&
+                            (isReuploadedAfterReject || isMissingPendingReceipt || isMissingConfirmedReceiptFile)
+                        ) {
+                            val recKey = "${pub.advanceReceiptStatus}|${pub.advanceReceiptName}|${pub.updatedAt?.seconds ?: 0L}"
+                            if (syncedAdvanceReceiptByOs[linkedOs.id] != recKey) {
+                                syncedAdvanceReceiptByOs[linkedOs.id] = recKey
+                                val receiptData = repository.fetchAdvanceReceipt(pub.id).getOrNull()
+                                if (receiptData != null) {
+                                    val stored = FileStorageHelper.saveDataUrlReceiptToPrivateStorage(
+                                        context = appContext,
+                                        dataUrl = receiptData.dataUrl,
+                                        displayName = receiptData.fileName.ifBlank { pub.advanceReceiptName },
+                                        mimeType = receiptData.mimeType.ifBlank { pub.advanceReceiptMime },
+                                        uniqueKey = linkedOs.id,
+                                    ).getOrNull()
+                                    if (stored != null) {
+                                        val preserve = if (pub.advanceReceiptEnum == AdvanceReceiptStatus.CONFIRMED) {
+                                            AdvanceReceiptStatus.CONFIRMED
+                                        } else {
+                                            AdvanceReceiptStatus.PENDING_REVIEW
+                                        }
+                                        repository.attachSyncedAdvanceReceipt(
+                                            workOrderId = linkedOs.id,
+                                            receiptPath = stored.path,
+                                            receiptName = stored.displayName,
+                                            receiptMime = stored.mimeType,
+                                            preserveStatus = preserve,
+                                        ).onSuccess {
+                                            if (isReuploadedAfterReject) {
+                                                _events.emit("Novo comprovante de sinal enviado por ${linkedOs.clientName} (${linkedOs.osNumber})! Confira na OS.")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3) Sync client-initiated remaining balance payment & receipt (after OS completion)
+                        if (pub.finalPaymentAmount > 0.0 && linkedOs.paymentEnum != PaymentStatus.RECEIVED) {
+                            val localFinalFileExists = !linkedOs.finalReceiptPath.isNullOrBlank() &&
+                                java.io.File(linkedOs.finalReceiptPath).exists()
+                            val isPixFinal = pub.finalPaymentMethod.equals("PIX", ignoreCase = true)
+                            val finalChanged = kotlin.math.abs(linkedOs.finalPaymentAmount - pub.finalPaymentAmount) > 0.01 ||
+                                linkedOs.finalPaymentMethod.orEmpty() != pub.finalPaymentMethod ||
+                                linkedOs.finalReceiptStatus != pub.finalReceiptStatus ||
+                                linkedOs.finalReceiptName.orEmpty() != pub.finalReceiptName
+                            val needsDownloadFinalReceipt = isPixFinal &&
+                                pub.finalReceiptEnum == AdvanceReceiptStatus.PENDING_REVIEW &&
+                                (!localFinalFileExists || finalChanged)
+                            if (finalChanged || needsDownloadFinalReceipt) {
+                                val finalKey = "${pub.finalPaymentMethod}|${pub.finalPaymentAmount}|${pub.finalReceiptStatus}|${pub.finalReceiptName}|${pub.updatedAt?.seconds ?: 0L}"
+                                if (syncedFinalPaymentByOs[linkedOs.id] != finalKey) {
+                                    syncedFinalPaymentByOs[linkedOs.id] = finalKey
+                                    val wasRejectedReupload = linkedOs.finalReceiptEnum == AdvanceReceiptStatus.REJECTED &&
+                                        pub.finalReceiptEnum == AdvanceReceiptStatus.PENDING_REVIEW
+                                    val isFirstClientFinal = linkedOs.finalPaymentAmount <= 0.01 &&
+                                        pub.finalReceiptEnum != AdvanceReceiptStatus.CONFIRMED
+                                    if (needsDownloadFinalReceipt && appContext != null) {
+                                        val receiptData = repository.fetchAdvanceReceipt(pub.id, "final_receipt").getOrNull()
+                                        if (receiptData != null) {
+                                            val stored = FileStorageHelper.saveDataUrlReceiptToPrivateStorage(
+                                                context = appContext,
+                                                dataUrl = receiptData.dataUrl,
+                                                displayName = receiptData.fileName.ifBlank { pub.finalReceiptName },
+                                                mimeType = receiptData.mimeType.ifBlank { pub.finalReceiptMime },
+                                                uniqueKey = "final_${linkedOs.id}",
+                                            ).getOrNull()
+                                            if (stored != null) {
+                                                repository.attachSyncedFinalPayment(
+                                                    workOrderId = linkedOs.id,
+                                                    finalPaymentMethod = pub.finalPaymentMethod,
+                                                    finalPaymentAmount = pub.finalPaymentAmount,
+                                                    finalReceiptStatus = pub.finalReceiptStatus,
+                                                    finalReceiptPath = stored.path,
+                                                    finalReceiptName = stored.displayName,
+                                                    finalReceiptMime = stored.mimeType,
+                                                ).onSuccess {
+                                                    if (wasRejectedReupload || isFirstClientFinal) {
+                                                        _events.emit("Pagamento restante informado por ${linkedOs.clientName} (${linkedOs.osNumber})! Confira o comprovante na OS.")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else if (finalChanged) {
+                                        repository.attachSyncedFinalPayment(
+                                            workOrderId = linkedOs.id,
+                                            finalPaymentMethod = pub.finalPaymentMethod,
+                                            finalPaymentAmount = pub.finalPaymentAmount,
+                                            finalReceiptStatus = pub.finalReceiptStatus,
+                                            finalReceiptName = pub.finalReceiptName,
+                                            finalReceiptMime = pub.finalReceiptMime,
+                                        ).onSuccess {
+                                            if (isFirstClientFinal) {
+                                                _events.emit("Cliente informou pagamento do restante (${linkedOs.osNumber})! Confirme na OS.")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4) Backfill OS status, completion timestamp, warranty expiry, and paid balance onto publicQuotes/{token}
+                        val needsStatusSync = pub.workOrderStatus != linkedOs.status
+                        val needsExpirySync = linkedOs.statusEnum == WorkOrderStatus.COMPLETED && pub.warrantyExpiresAt.isNullOrBlank()
+                        val needsCompletedMillisSync = linkedOs.statusEnum == WorkOrderStatus.COMPLETED &&
+                            linkedOs.completedAtMillis > 0L && pub.completedAtMillis != linkedOs.completedAtMillis
+                        val needsPaidSync = kotlin.math.abs(pub.paidAmount - linkedOs.effectivePaidAmount) > 0.01 ||
+                            pub.paymentStatus != linkedOs.paymentStatus
+                        if (needsStatusSync || needsExpirySync || needsCompletedMillisSync || needsPaidSync) {
+                            val syncKey = "${linkedOs.status}|${linkedOs.warrantyExpiresAt.orEmpty()}|${linkedOs.completedAtMillis}|${linkedOs.effectivePaidAmount}|${linkedOs.paymentStatus}"
+                            if (syncedPublicWorkOrderKey[pub.id] != syncKey) {
+                                syncedPublicWorkOrderKey[pub.id] = syncKey
+                                repository.syncPublicWorkOrderState(pub.id, linkedOs, local.warranty)
+                            }
                         }
                     }
                 }
@@ -198,7 +418,7 @@ class MainViewModel(
             ?: UserProfile(userId = currentUserId, ownerName = initialDisplayName ?: "Profissional")
     }
 
-    /** Free plan allows up to 1 quote created in the current month (yyyy-MM). */
+    /** Free plan allows up to 3 quotes created in the current month (yyyy-MM). */
     fun quotesUsedThisMonth(): Int {
         val currentMonth = BrazilUtils.currentYearMonth()
         val quotes = (quotesState.value as? UiState.Success)?.data.orEmpty()
@@ -208,6 +428,38 @@ class MainViewModel(
     fun canCreateNewQuote(): Boolean {
         val profile = currentProfile()
         return profile.isPro || quotesUsedThisMonth() < FREE_PLAN_MONTHLY_QUOTE_LIMIT
+    }
+
+    fun canAddClient(): Boolean {
+        if (currentProfile().isPro) return true
+        val clients = (clientsState.value as? UiState.Success)?.data.orEmpty()
+        return clients.size < FREE_PLAN_MAX_CLIENTS
+    }
+
+    fun canAddCatalogItem(): Boolean {
+        if (currentProfile().isPro) return true
+        val items = (catalogState.value as? UiState.Success)?.data.orEmpty()
+        return items.size < FREE_PLAN_MAX_CATALOG
+    }
+
+    fun techVisitsUsedThisMonth(): Int {
+        val parts = BrazilUtils.currentYearMonth().split("-")
+        val suffix = if (parts.size == 2) "/${parts[1]}/${parts[0]}" else ""
+        val visits = (techVisitsState.value as? UiState.Success)?.data.orEmpty()
+        return visits.count { visit ->
+            if (suffix.isNotBlank() && visit.scheduledDate.endsWith(suffix)) {
+                true
+            } else {
+                val sec = visit.createdAt?.seconds ?: return@count false
+                val ym = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US)
+                    .format(java.util.Date(sec * 1000L))
+                ym == BrazilUtils.currentYearMonth()
+            }
+        }
+    }
+
+    fun canAddTechVisitThisMonth(): Boolean {
+        return currentProfile().isPro || techVisitsUsedThisMonth() < FREE_PLAN_MAX_MONTHLY_VISITS
     }
 
     suspend fun lookupCep(rawCep: String): Result<ViaCepResponse> = ViaCepService.lookup(rawCep)
@@ -272,12 +524,25 @@ class MainViewModel(
     fun deleteAppointment(appointmentId: String) {
         viewModelScope.launch {
             repository.deleteAppointment(appointmentId)
-                .onSuccess { _events.emit("Agendamento removido.") }
+                .onSuccess { quoteId ->
+                    if (!quoteId.isNullOrBlank()) {
+                        syncingQuoteIds.remove(quoteId)
+                        _events.emit("Horário liberado! O link do cliente voltou para aprovação e novo agendamento.")
+                    } else {
+                        _events.emit("Agendamento removido e horário liberado.")
+                    }
+                }
                 .onFailure { _events.emit(it.localizedMessage ?: "Erro ao remover agendamento.") }
         }
     }
 
-    fun ensurePublicQuoteLink(quote: Quote, onReady: (token: String, accessCode: String) -> Unit) {
+    fun ensurePublicQuoteLink(
+        quote: Quote,
+        showMaterialPrices: Boolean = true,
+        showTravelFee: Boolean = true,
+        showLaborValue: Boolean = true,
+        onReady: (token: String, accessCode: String) -> Unit,
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
             repository.syncPublicQuoteSnapshot(
@@ -285,6 +550,9 @@ class MainViewModel(
                 quote = quote,
                 scheduleConfig = scheduleConfigState.value,
                 bookedSlots = bookedSlotLabels(),
+                showMaterialPrices = showMaterialPrices,
+                showTravelFee = showTravelFee,
+                showLaborValue = showLaborValue,
             ).onSuccess { (token, accessCode) ->
                 onReady(token, accessCode)
             }.onFailure {
@@ -345,10 +613,16 @@ class MainViewModel(
         }
     }
 
-    fun saveQuote(quote: Quote, onSaved: (String) -> Unit) {
+    fun saveQuote(
+        quote: Quote,
+        showMaterialPrices: Boolean = true,
+        showTravelFee: Boolean = true,
+        showLaborValue: Boolean = true,
+        onSaved: (String) -> Unit,
+    ) {
         viewModelScope.launch {
             if (quote.id.isBlank() && !canCreateNewQuote()) {
-                _events.emit("Limite do Plano Grátis atingido (1 orçamento/mês). Ative o Plano Pro!")
+                _events.emit("Limite do Plano Grátis atingido ($FREE_PLAN_MONTHLY_QUOTE_LIMIT orçamentos/mês). Ative o Lidaly Pro!")
                 return@launch
             }
             _isBusy.value = true
@@ -359,6 +633,9 @@ class MainViewModel(
                 profile = currentProfile(),
                 scheduleConfig = scheduleConfigState.value,
                 bookedSlots = bookedSlotLabels(),
+                showMaterialPrices = showMaterialPrices,
+                showTravelFee = showTravelFee,
+                showLaborValue = showLaborValue,
             )
                 .onSuccess { id ->
                     _events.emit(if (quote.id.isBlank()) "Orçamento salvo com sucesso!" else "Orçamento atualizado!")
@@ -416,10 +693,13 @@ class MainViewModel(
         signaturePath: String?,
         signatureUnavailableReason: String?,
         finalNotes: String?,
+        serviceMode: WorkOrderServiceMode = os.serviceModeEnum,
         onSuccess: () -> Unit = {},
     ) {
         viewModelScope.launch {
             _isBusy.value = true
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
             repository.updateWorkOrderProgress(
                 workOrderId = os.id,
                 status = status,
@@ -431,10 +711,22 @@ class MainViewModel(
                 signatureUnavailableReason = signatureUnavailableReason,
                 finalNotes = finalNotes,
                 isAlreadyCompleted = os.statusEnum == WorkOrderStatus.COMPLETED,
+                existingWarrantyExpiresAt = os.warrantyExpiresAt,
+                existingCompletedDate = os.completedDate,
+                existingCompletedAtMillis = os.completedAtMillis,
+                currentPaidAmount = os.effectivePaidAmount,
+                currentPaymentStatus = os.paymentStatus,
+                warrantyTerm = linkedQuote?.warranty.orEmpty(),
+                publicToken = linkedQuote?.publicToken,
+                serviceMode = serviceMode,
             ).onSuccess {
                 _events.emit(
                     if (status == WorkOrderStatus.COMPLETED && os.statusEnum != WorkOrderStatus.COMPLETED) {
-                        "${os.osNumber} concluída com sucesso!"
+                        if (!os.warrantyExpiresAt.isNullOrBlank()) {
+                            "${os.osNumber} concluída! Garantia mantida até ${os.warrantyExpiresAt} (não renova)."
+                        } else {
+                            "${os.osNumber} concluída com sucesso!"
+                        }
                     } else {
                         "Ordem de Serviço atualizada!"
                     }
@@ -447,18 +739,236 @@ class MainViewModel(
         }
     }
 
-    fun togglePaymentStatus(os: WorkOrder) {
+    fun autoSaveWorkOrder(
+        os: WorkOrder,
+        status: WorkOrderStatus,
+        scheduledDate: String,
+        beforePhotos: List<String>,
+        afterPhotos: List<String>,
+        signaturePath: String?,
+        signatureUnavailableReason: String?,
+        finalNotes: String?,
+        serviceMode: WorkOrderServiceMode = os.serviceModeEnum,
+    ) {
+        if (os.statusEnum == WorkOrderStatus.COMPLETED || os.statusEnum == WorkOrderStatus.CANCELLED) return
+        if (status == WorkOrderStatus.COMPLETED) return // Completion requires explicit user action
+        viewModelScope.launch {
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            repository.updateWorkOrderProgress(
+                workOrderId = os.id,
+                status = status,
+                scheduledDate = scheduledDate,
+                completedDate = os.completedDate,
+                beforePhotoPaths = beforePhotos,
+                afterPhotoPaths = afterPhotos,
+                signaturePath = signaturePath,
+                signatureUnavailableReason = signatureUnavailableReason,
+                finalNotes = finalNotes,
+                isAlreadyCompleted = false,
+                existingWarrantyExpiresAt = os.warrantyExpiresAt,
+                existingCompletedDate = os.completedDate,
+                existingCompletedAtMillis = os.completedAtMillis,
+                currentPaidAmount = os.effectivePaidAmount,
+                currentPaymentStatus = os.paymentStatus,
+                warrantyTerm = linkedQuote?.warranty.orEmpty(),
+                publicToken = linkedQuote?.publicToken,
+                serviceMode = serviceMode,
+            )
+        }
+    }
+
+    fun reopenWorkOrderForWarranty(
+        os: WorkOrder,
+        publicToken: String?,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.reopenWorkOrderForWarranty(os, publicToken)
+                .onSuccess {
+                    val expiryNote = os.warrantyExpiresAt?.takeIf { it.isNotBlank() }
+                        ?.let { " Garantia original mantida até $it." }.orEmpty()
+                    _events.emit("${os.osNumber} reaberta para atendimento de garantia.$expiryNote")
+                    onSuccess()
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao reabrir OS para garantia.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun releaseOsForReschedule(
+        os: WorkOrder,
+        onReady: (token: String?, accessCode: String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            lastSyncedRescheduleByOs.remove(os.id)
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            repository.releaseOsForClientReschedule(
+                os = os,
+                linkedQuote = linkedQuote,
+                profile = currentProfile(),
+                scheduleConfig = scheduleConfigState.value,
+                bookedSlots = bookedSlotLabels(),
+            ).onSuccess { pair ->
+                _events.emit("Horário liberado! Envie o link para ${os.clientName} reagendar.")
+                onReady(pair?.first, pair?.second)
+            }.onFailure {
+                _events.emit(it.localizedMessage ?: "Erro ao liberar reagendamento.")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateWarrantyClaimStatus(
+        token: String,
+        status: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateWarrantyClaimStatus(token, status)
+                .onSuccess {
+                    val label = if (status == "RESOLVED") {
+                        "Acionamento marcado como resolvido!"
+                    } else {
+                        "Acionamento marcado em atendimento!"
+                    }
+                    _events.emit(label)
+                    onSuccess()
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao atualizar acionamento.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    suspend fun loadWarrantyPhotos(token: String): Result<List<String>> =
+        repository.fetchWarrantyClaimPhotos(token)
+
+    fun registerPayment(os: WorkOrder, amountPaidNow: Double) {
+        if (os.statusEnum != WorkOrderStatus.COMPLETED) {
+            emitMessage("Conclua a OS antes de registrar o pagamento.")
+            return
+        }
         if (os.paymentEnum == PaymentStatus.RECEIVED) {
-            emitMessage("Pagamento já registrado como RECEBIDO e não pode ser alterado.")
+            emitMessage("Pagamento já quitado e não pode ser alterado.")
             return
         }
         viewModelScope.launch {
             val date = BrazilUtils.currentDateBr()
-            repository.updateWorkOrderPayment(os.id, PaymentStatus.RECEIVED, date)
-                .onSuccess {
-                    _events.emit("Pagamento da ${os.osNumber} registrado como RECEBIDO!")
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            repository.registerWorkOrderPayment(os, amountPaidNow, date, linkedQuote?.publicToken)
+                .onSuccess { status ->
+                    val totalPaid = (os.effectivePaidAmount + amountPaidNow).coerceAtMost(os.closedValue)
+                    val remaining = (os.closedValue - totalPaid).coerceAtLeast(0.0)
+                    if (status == PaymentStatus.RECEIVED) {
+                        _events.emit("${os.osNumber} quitada! Pagamento registrado como RECEBIDO.")
+                    } else {
+                        _events.emit("Pagamento parcial salvo: Pago ${BrazilUtils.formatCurrency(totalPaid)} • Falta ${BrazilUtils.formatCurrency(remaining)}.")
+                    }
                 }
-                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao atualizar pagamento.") }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao registrar pagamento.") }
+        }
+    }
+
+    fun confirmAdvancePayment(os: WorkOrder) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            repository.confirmWorkOrderAdvancePayment(os, linkedQuote?.publicToken)
+                .onSuccess { newStatus ->
+                    val advStr = BrazilUtils.formatCurrency(os.advancePaymentAmount)
+                    val msg = if (newStatus == PaymentStatus.RECEIVED) {
+                        "Sinal de $advStr conferido e quitado (${os.osNumber})!"
+                    } else {
+                        "Sinal de $advStr confirmado em ${os.osNumber}! Saldo restante ficará na conclusão."
+                    }
+                    _events.emit(msg)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao confirmar sinal.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun rejectAdvanceReceipt(os: WorkOrder, onRejected: (token: String?) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            val token = linkedQuote?.publicToken
+            syncedAdvanceReceiptByOs.remove(os.id)
+            repository.rejectWorkOrderAdvanceReceipt(os, token)
+                .onSuccess {
+                    _events.emit("Comprovante recusado. O cliente pode reenviar um comprovante válido pelo link.")
+                    onRejected(token)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao recusar comprovante.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun confirmFinalPayment(os: WorkOrder) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            repository.confirmWorkOrderFinalPayment(os, linkedQuote?.publicToken)
+                .onSuccess { newStatus ->
+                    val paidNowStr = BrazilUtils.formatCurrency(os.finalPaymentAmount.takeIf { it > 0.0 } ?: os.remainingAmount)
+                    val msg = if (newStatus == PaymentStatus.RECEIVED) {
+                        "Restante de $paidNowStr confirmado! ${os.osNumber} quitada como RECEBIDO."
+                    } else {
+                        "Pagamento restante de $paidNowStr confirmado em ${os.osNumber}."
+                    }
+                    _events.emit(msg)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao confirmar pagamento restante.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun rejectFinalReceipt(os: WorkOrder, onRejected: (token: String?) -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val linkedQuote = (quotesState.value as? UiState.Success)?.data.orEmpty()
+                .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
+            val token = linkedQuote?.publicToken
+            syncedFinalPaymentByOs.remove(os.id)
+            repository.rejectWorkOrderFinalReceipt(os, token)
+                .onSuccess {
+                    _events.emit("Comprovante do restante recusado. O cliente pode reenviar pelo link.")
+                    onRejected(token)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao recusar comprovante do restante.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateWorkOrderReceipt(
+        osId: String,
+        receiptPath: String?,
+        receiptName: String?,
+        receiptMime: String?,
+    ) {
+        viewModelScope.launch {
+            repository.updateWorkOrderReceipt(osId, receiptPath, receiptName, receiptMime)
+                .onSuccess {
+                    val msg = if (receiptPath.isNullOrBlank()) {
+                        "Comprovante removido da OS."
+                    } else {
+                        "Comprovante anexado à OS!"
+                    }
+                    _events.emit(msg)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao salvar comprovante.") }
         }
     }
 
@@ -470,6 +980,42 @@ class MainViewModel(
                     onDeleted()
                 }
                 .onFailure { _events.emit(it.localizedMessage ?: "Erro ao excluir OS.") }
+        }
+    }
+
+    fun updateWorkOrderMaintenanceDate(osId: String, nextDate: String?) {
+        viewModelScope.launch {
+            repository.updateWorkOrderMaintenanceDate(osId, nextDate)
+                .onSuccess {
+                    val msg = if (nextDate.isNullOrBlank()) {
+                        "Lembrete de retorno removido."
+                    } else {
+                        "Retorno / manutenção agendado para $nextDate!"
+                    }
+                    _events.emit(msg)
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao salvar retorno.") }
+        }
+    }
+
+    fun saveExpense(expense: Expense, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveExpense(expense)
+                .onSuccess {
+                    _events.emit(if (expense.id.isBlank()) "Despesa registrada!" else "Despesa atualizada!")
+                    onSaved()
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao salvar despesa.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteExpense(expenseId: String) {
+        viewModelScope.launch {
+            repository.deleteExpense(expenseId)
+                .onSuccess { _events.emit("Despesa removida.") }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao excluir despesa.") }
         }
     }
 
@@ -521,13 +1067,16 @@ class MainViewModel(
         trade: String,
         document: String,
         phone: String,
+        address: String,
+        pixKey: String,
+        pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
         onSaved: () -> Unit = {},
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.updateProfile(businessName, ownerName, trade, document, phone, plan, logoPath)
+            repository.updateProfile(businessName, ownerName, trade, document, phone, address, pixKey, pixKeyType, plan, logoPath)
                 .onSuccess {
                     _events.emit("Perfil salvo com sucesso!")
                     onSaved()
@@ -537,32 +1086,73 @@ class MainViewModel(
         }
     }
 
-    fun activateProPlan() {
+    private fun futureIsoDate(days: Int): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, days)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
+    }
+
+    fun activateProTrial(email: String) {
         val p = currentProfile()
-        updateProfile(
-            businessName = p.businessName,
-            ownerName = p.ownerName,
-            trade = p.trade,
-            document = p.document,
-            phone = p.phone,
-            plan = PlanType.PRO,
-            logoPath = p.logoPath,
-        ) {
-            viewModelScope.launch { _events.emit("Plano Pro ativado! Orçamentos ilimitados e logo própria liberados.") }
+        if (p.trialUsed) {
+            emitMessage("O teste grátis de 7 dias já foi utilizado neste e-mail.")
+            return
+        }
+        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
+        val expiresAt = futureIsoDate(TRIAL_DURATION_DAYS)
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateSubscription(
+                plan = PlanType.PRO,
+                subscriptionEmail = cleanEmail,
+                subscriptionExpiresAt = expiresAt,
+                trialUsed = true,
+            ).onSuccess {
+                _events.emit("Teste grátis de 7 dias ativado! Tudo do Lidaly Pro liberado para $cleanEmail.")
+            }.onFailure {
+                _events.emit(it.localizedMessage ?: "Erro ao ativar teste grátis.")
+            }
+            _isBusy.value = false
         }
     }
 
-    fun switchToFreePlan() {
+    fun activateProPlan(email: String) {
         val p = currentProfile()
-        updateProfile(
-            businessName = p.businessName,
-            ownerName = p.ownerName,
-            trade = p.trade,
-            document = p.document,
-            phone = p.phone,
-            plan = PlanType.FREE,
-            logoPath = p.logoPath,
-        )
+        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
+        val expiresAt = futureIsoDate(MONTHLY_DURATION_DAYS)
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateSubscription(
+                plan = PlanType.PRO,
+                subscriptionEmail = cleanEmail,
+                subscriptionExpiresAt = expiresAt,
+                trialUsed = p.trialUsed,
+            ).onSuccess {
+                _events.emit("Lidaly Pro ativado por 30 dias ($PRO_MONTHLY_PRICE_LABEL) para $cleanEmail!")
+            }.onFailure {
+                _events.emit(it.localizedMessage ?: "Erro ao ativar Lidaly Pro.")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun switchToFreePlan(email: String = "") {
+        val p = currentProfile()
+        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateSubscription(
+                plan = PlanType.FREE,
+                subscriptionEmail = cleanEmail,
+                subscriptionExpiresAt = "",
+                trialUsed = p.trialUsed,
+            ).onSuccess {
+                _events.emit("Conta alterada para o Plano Grátis.")
+            }.onFailure {
+                _events.emit(it.localizedMessage ?: "Erro ao voltar ao Plano Grátis.")
+            }
+            _isBusy.value = false
+        }
     }
 
     fun emitMessage(msg: String) {
@@ -572,6 +1162,12 @@ class MainViewModel(
     companion object {
         private const val TAG = "MainVM"
         private const val STOP_TIMEOUT_MILLIS = 5000L
-        const val FREE_PLAN_MONTHLY_QUOTE_LIMIT = 1
+        const val FREE_PLAN_MONTHLY_QUOTE_LIMIT = 3
+        const val FREE_PLAN_MAX_CLIENTS = 5
+        const val FREE_PLAN_MAX_CATALOG = 5
+        const val FREE_PLAN_MAX_MONTHLY_VISITS = 2
+        const val TRIAL_DURATION_DAYS = 7
+        const val MONTHLY_DURATION_DAYS = 30
+        const val PRO_MONTHLY_PRICE_LABEL = "R$ 29,90/mês"
     }
 }

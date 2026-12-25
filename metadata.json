@@ -1,5 +1,5 @@
 {
-  "name": "Autônomo Pro",
+  "name": "Lidaly",
   "description": "Gestão completa para trabalhadores autônomos: clientes com ViaCEP e validação de CPF, orçamentos profissionais em PDF e WhatsApp, ordens de serviço automáticas, fotos antes/depois, assinatura digital e controle financeiro.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -58,7 +58,13 @@ service cloud.firestore {
         isValidBoundedString(data.trade, 0, 80) &&
         isValidBoundedString(data.document, 0, 20) &&
         isValidBoundedString(data.phone, 0, 25) &&
+        isValidOptionalString(data, 'address', 300) &&
+        isValidOptionalString(data, 'pixKey', 140) &&
+        isValidOptionalString(data, 'pixKeyType', 30) &&
         data.plan in ['FREE', 'PRO'] &&
+        isValidOptionalString(data, 'subscriptionEmail', 160) &&
+        isValidOptionalString(data, 'subscriptionExpiresAt', 20) &&
+        (!('trialUsed' in data) || data.trialUsed is bool) &&
         isValidOptionalString(data, 'logoPath', 500) &&
         data.nextOsNumber is int && data.nextOsNumber >= 1 && data.nextOsNumber <= 999999 &&
         data.nextQuoteNumber is int && data.nextQuoteNumber >= 1 && data.nextQuoteNumber <= 999999 &&
@@ -78,6 +84,8 @@ service cloud.firestore {
         isValidBoundedString(data.neighborhood, 0, 100) &&
         isValidBoundedString(data.city, 0, 100) &&
         isValidBoundedString(data.state, 0, 2) &&
+        isValidOptionalString(data, 'email', 160) &&
+        isValidOptionalString(data, 'photoPath', 500) &&
         isValidOptionalString(data, 'notes', 1000) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -103,6 +111,8 @@ service cloud.firestore {
         isValidBoundedString(data.scheduledTime, 0, 15) &&
         data.visitFee is number && data.visitFee >= 0 && data.visitFee <= 99999 &&
         isValidOptionalString(data, 'notes', 2000) &&
+        isValidOptionalString(data, 'findings', 2000) &&
+        isValidOptionalString(data, 'actionsTaken', 2000) &&
         data.status in ['SCHEDULED', 'DONE', 'CONVERTED', 'CANCELLED'] &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -194,6 +204,34 @@ service cloud.firestore {
         data.bookedSlots is list && data.bookedSlots.size() <= 200 &&
         isValidBoundedString(data.accessCodeHash, 64, 64) &&
         isValidOptionalString(data, 'accessCodeAttempt', 10) &&
+        (!('showMaterialPrices' in data) || data.showMaterialPrices is bool) &&
+        (!('showTravelFee' in data) || data.showTravelFee is bool) &&
+        (!('showLaborValue' in data) || data.showLaborValue is bool) &&
+        isValidOptionalString(data, 'workOrderStatus', 30) &&
+        isValidOptionalString(data, 'completedDate', 30) &&
+        (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
+        isValidOptionalString(data, 'warrantyExpiresAt', 30) &&
+        (!('rescheduleUnlocked' in data) || data.rescheduleUnlocked is bool) &&
+        isValidOptionalString(data, 'warrantyClaimStatus', 30) &&
+        isValidOptionalString(data, 'warrantyClaimId', 64) &&
+        isValidOptionalString(data, 'warrantyClaimDescription', 1500) &&
+        isValidOptionalString(data, 'warrantyClaimDate', 40) &&
+        (!('warrantyClaimPhotoCount' in data) || (data.warrantyClaimPhotoCount is int && data.warrantyClaimPhotoCount >= 0 && data.warrantyClaimPhotoCount <= 4)) &&
+        isValidOptionalString(data, 'businessPixKey', 140) &&
+        isValidOptionalString(data, 'businessPixKeyType', 30) &&
+        (!('advancePaymentPercent' in data) || (data.advancePaymentPercent is int && data.advancePaymentPercent >= 0 && data.advancePaymentPercent <= 100)) &&
+        (!('advancePaymentAmount' in data) || (data.advancePaymentAmount is number && data.advancePaymentAmount >= 0 && data.advancePaymentAmount <= 29999999)) &&
+        isValidOptionalString(data, 'advancePaymentMethod', 30) &&
+        (!('advanceReceiptStatus' in data) || data.advanceReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        isValidOptionalString(data, 'advanceReceiptName', 160) &&
+        isValidOptionalString(data, 'advanceReceiptMime', 100) &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 29999999)) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'PARTIAL', 'RECEIVED']) &&
+        isValidOptionalString(data, 'finalPaymentMethod', 30) &&
+        (!('finalPaymentAmount' in data) || (data.finalPaymentAmount is number && data.finalPaymentAmount >= 0 && data.finalPaymentAmount <= 29999999)) &&
+        (!('finalReceiptStatus' in data) || data.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        isValidOptionalString(data, 'finalReceiptName', 160) &&
+        isValidOptionalString(data, 'finalReceiptMime', 100) &&
         isValidTimestamp(data.updatedAt);
     }
 
@@ -209,30 +247,329 @@ service cloud.firestore {
         (('signatureUnavailableReason' in data) && data.signatureUnavailableReason is string && data.signatureUnavailableReason.size() >= 5);
     }
 
+    function isValidClientAdvanceOnApprove(inc, ext) {
+      return !('advancePaymentPercent' in inc) ||
+        inc.advancePaymentPercent == 0 ||
+        (
+          inc.advancePaymentPercent is int &&
+          inc.advancePaymentPercent >= 1 &&
+          inc.advancePaymentPercent <= 100 &&
+          ('advancePaymentAmount' in inc) &&
+          inc.advancePaymentAmount is number &&
+          inc.advancePaymentAmount >= 0 &&
+          inc.advancePaymentAmount <= ext.totalValue + 0.01 &&
+          ('advancePaymentMethod' in inc) &&
+          inc.advancePaymentMethod in ['PIX', 'CASH', 'CARD'] &&
+          (
+            (
+              inc.advancePaymentMethod == 'PIX' &&
+              inc.get('advanceReceiptStatus', '') == 'PENDING_REVIEW' &&
+              inc.get('advanceReceiptName', '') is string &&
+              inc.get('advanceReceiptName', '').size() >= 1 &&
+              inc.get('advanceReceiptName', '').size() <= 160 &&
+              inc.get('advanceReceiptMime', '') in ['image/jpeg', 'image/png', 'application/pdf']
+            ) ||
+            (
+              inc.advancePaymentMethod in ['CASH', 'CARD'] &&
+              inc.get('advanceReceiptStatus', '') == '' &&
+              inc.get('advanceReceiptName', '') == '' &&
+              inc.get('advanceReceiptMime', '') == ''
+            )
+          )
+        );
+    }
+
+    function isValidClientFinalPayment(inc, ext) {
+      return ext.status == 'APPROVED' &&
+        ext.get('workOrderStatus', '') == 'COMPLETED' &&
+        ext.get('paymentStatus', 'PENDING') != 'RECEIVED' &&
+        ext.get('finalReceiptStatus', '') in ['', 'REJECTED'] &&
+        inc.get('finalPaymentMethod', '') in ['PIX', 'CASH', 'CARD'] &&
+        ('finalPaymentAmount' in inc) && inc.finalPaymentAmount is number &&
+        inc.finalPaymentAmount > 0 && inc.finalPaymentAmount <= ext.totalValue + 0.01 &&
+        (
+          (
+            inc.finalPaymentMethod == 'PIX' &&
+            inc.get('finalReceiptStatus', '') == 'PENDING_REVIEW' &&
+            inc.get('finalReceiptName', '') is string &&
+            inc.get('finalReceiptName', '').size() >= 1 && inc.get('finalReceiptName', '').size() <= 160 &&
+            inc.get('finalReceiptMime', '') in ['image/jpeg', 'image/png', 'application/pdf']
+          ) ||
+          (
+            inc.finalPaymentMethod in ['CASH', 'CARD'] &&
+            inc.get('finalReceiptStatus', '') == '' &&
+            inc.get('finalReceiptName', '') == '' &&
+            inc.get('finalReceiptMime', '') == ''
+          )
+        );
+    }
+
+    function isValidOwnerPublicQuoteUpdate(inc, ext, keys) {
+      return inc.ownerUid == ext.ownerUid &&
+        inc.quoteId == ext.quoteId &&
+        isValidTimestamp(inc.updatedAt) &&
+        keys.hasOnly([
+          'quoteNumber', 'businessName', 'businessTrade', 'businessPhone', 'clientName',
+          'serviceType', 'description', 'materials', 'materialsTotal', 'laborValue',
+          'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status',
+          'scheduledDate', 'scheduledTime', 'workDays', 'startHour', 'endHour',
+          'slotIntervalMinutes', 'bookedSlots', 'accessCodeHash',
+          'showMaterialPrices', 'showTravelFee', 'showLaborValue',
+          'workOrderStatus', 'completedDate', 'completedAtMillis', 'warrantyExpiresAt',
+          'rescheduleUnlocked', 'warrantyClaimStatus', 'warrantyClaimId',
+          'warrantyClaimDescription', 'warrantyClaimDate', 'warrantyClaimPhotoCount',
+          'businessPixKey', 'businessPixKeyType',
+          'advancePaymentPercent', 'advancePaymentAmount', 'advancePaymentMethod',
+          'advanceReceiptStatus', 'advanceReceiptName', 'advanceReceiptMime',
+          'paidAmount', 'paymentStatus',
+          'finalPaymentMethod', 'finalPaymentAmount', 'finalReceiptStatus',
+          'finalReceiptName', 'finalReceiptMime', 'updatedAt'
+        ]) &&
+        (!('quoteNumber' in keys) || (inc.quoteNumber is int && inc.quoteNumber >= 1 && inc.quoteNumber <= 999999)) &&
+        (!('businessName' in keys) || (inc.businessName is string && inc.businessName.size() <= 120)) &&
+        (!('businessTrade' in keys) || (inc.businessTrade is string && inc.businessTrade.size() <= 80)) &&
+        (!('businessPhone' in keys) || (inc.businessPhone is string && inc.businessPhone.size() <= 25)) &&
+        (!('clientName' in keys) || (inc.clientName is string && inc.clientName.size() >= 1 && inc.clientName.size() <= 120)) &&
+        (!('serviceType' in keys) || (inc.serviceType is string && inc.serviceType.size() >= 1 && inc.serviceType.size() <= 100)) &&
+        (!('description' in keys) || (inc.description is string && inc.description.size() <= 2000)) &&
+        (!('materials' in keys) || (inc.materials is string && inc.materials.size() <= 2000)) &&
+        (!('materialsTotal' in keys) || (inc.materialsTotal is number && inc.materialsTotal >= 0 && inc.materialsTotal <= 9999999)) &&
+        (!('laborValue' in keys) || (inc.laborValue is number && inc.laborValue >= 0 && inc.laborValue <= 9999999)) &&
+        (!('travelFee' in keys) || (inc.travelFee is number && inc.travelFee >= 0 && inc.travelFee <= 9999999)) &&
+        (!('totalValue' in keys) || (inc.totalValue is number && inc.totalValue >= 0 && inc.totalValue <= 29999999)) &&
+        (!('executionTerm' in keys) || (inc.executionTerm is string && inc.executionTerm.size() <= 100)) &&
+        (!('warranty' in keys) || (inc.warranty is string && inc.warranty.size() <= 100)) &&
+        (!('status' in keys) || inc.status in ['PENDING', 'APPROVED', 'REJECTED']) &&
+        (!('scheduledDate' in keys) || (inc.scheduledDate is string && inc.scheduledDate.size() <= 30)) &&
+        (!('scheduledTime' in keys) || (inc.scheduledTime is string && inc.scheduledTime.size() <= 15)) &&
+        (!('workDays' in keys) || (inc.workDays is list && inc.workDays.size() >= 1 && inc.workDays.size() <= 7)) &&
+        (!('startHour' in keys) || (inc.startHour is int && inc.startHour >= 0 && inc.startHour <= 22)) &&
+        (!('endHour' in keys) || (inc.endHour is int && inc.endHour >= 1 && inc.endHour <= 23)) &&
+        (!('slotIntervalMinutes' in keys) || inc.slotIntervalMinutes in [30, 60, 90, 120]) &&
+        (!('bookedSlots' in keys) || (inc.bookedSlots is list && inc.bookedSlots.size() <= 200)) &&
+        (!('accessCodeHash' in keys) || (inc.accessCodeHash is string && inc.accessCodeHash.size() == 64)) &&
+        (!('showMaterialPrices' in keys) || inc.showMaterialPrices is bool) &&
+        (!('showTravelFee' in keys) || inc.showTravelFee is bool) &&
+        (!('showLaborValue' in keys) || inc.showLaborValue is bool) &&
+        (!('workOrderStatus' in keys) || (inc.workOrderStatus is string && inc.workOrderStatus.size() <= 30)) &&
+        (!('completedDate' in keys) || (inc.completedDate is string && inc.completedDate.size() <= 30)) &&
+        (!('completedAtMillis' in keys) || (inc.completedAtMillis is int && inc.completedAtMillis >= 0)) &&
+        (!('warrantyExpiresAt' in keys) || (inc.warrantyExpiresAt is string && inc.warrantyExpiresAt.size() <= 30)) &&
+        (!('rescheduleUnlocked' in keys) || inc.rescheduleUnlocked is bool) &&
+        (!('warrantyClaimStatus' in keys) || (inc.warrantyClaimStatus is string && inc.warrantyClaimStatus.size() <= 30)) &&
+        (!('warrantyClaimId' in keys) || (inc.warrantyClaimId is string && inc.warrantyClaimId.size() <= 64)) &&
+        (!('warrantyClaimDescription' in keys) || (inc.warrantyClaimDescription is string && inc.warrantyClaimDescription.size() <= 1500)) &&
+        (!('warrantyClaimDate' in keys) || (inc.warrantyClaimDate is string && inc.warrantyClaimDate.size() <= 40)) &&
+        (!('warrantyClaimPhotoCount' in keys) || (inc.warrantyClaimPhotoCount is int && inc.warrantyClaimPhotoCount >= 0 && inc.warrantyClaimPhotoCount <= 4)) &&
+        (!('businessPixKey' in keys) || (inc.businessPixKey is string && inc.businessPixKey.size() <= 140)) &&
+        (!('businessPixKeyType' in keys) || (inc.businessPixKeyType is string && inc.businessPixKeyType.size() <= 30)) &&
+        (!('advancePaymentPercent' in keys) || (inc.advancePaymentPercent is int && inc.advancePaymentPercent >= 0 && inc.advancePaymentPercent <= 100)) &&
+        (!('advancePaymentAmount' in keys) || (inc.advancePaymentAmount is number && inc.advancePaymentAmount >= 0 && inc.advancePaymentAmount <= 29999999)) &&
+        (!('advancePaymentMethod' in keys) || (inc.advancePaymentMethod is string && inc.advancePaymentMethod.size() <= 30)) &&
+        (!('advanceReceiptStatus' in keys) || inc.advanceReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('advanceReceiptName' in keys) || (inc.advanceReceiptName is string && inc.advanceReceiptName.size() <= 160)) &&
+        (!('advanceReceiptMime' in keys) || (inc.advanceReceiptMime is string && inc.advanceReceiptMime.size() <= 100)) &&
+        (!('paidAmount' in keys) || (inc.paidAmount is number && inc.paidAmount >= 0 && inc.paidAmount <= 29999999)) &&
+        (!('paymentStatus' in keys) || inc.paymentStatus in ['PENDING', 'PARTIAL', 'RECEIVED']) &&
+        (!('finalPaymentMethod' in keys) || (inc.finalPaymentMethod is string && inc.finalPaymentMethod.size() <= 30)) &&
+        (!('finalPaymentAmount' in keys) || (inc.finalPaymentAmount is number && inc.finalPaymentAmount >= 0 && inc.finalPaymentAmount <= 29999999)) &&
+        (!('finalReceiptStatus' in keys) || inc.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('finalReceiptName' in keys) || (inc.finalReceiptName is string && inc.finalReceiptName.size() <= 160)) &&
+        (!('finalReceiptMime' in keys) || (inc.finalReceiptMime is string && inc.finalReceiptMime.size() <= 100));
+    }
+
+    function isValidClientScheduleOrRejectUpdate(inc, ext, keys) {
+      return (
+          ext.status == 'PENDING' &&
+          inc.status == 'APPROVED' &&
+          keys.hasOnly(['status', 'scheduledDate', 'scheduledTime', 'advancePaymentPercent', 'advancePaymentAmount', 'advancePaymentMethod', 'advanceReceiptStatus', 'advanceReceiptName', 'advanceReceiptMime', 'accessCodeAttempt', 'updatedAt']) &&
+          ('scheduledDate' in inc) && inc.scheduledDate is string && inc.scheduledDate.matches('^\\d{2}/\\d{2}/\\d{4}$') &&
+          ('scheduledTime' in inc) && inc.scheduledTime is string && inc.scheduledTime.matches('^\\d{2}:\\d{2}$') &&
+          !((inc.scheduledDate + '_' + inc.scheduledTime) in ext.bookedSlots) &&
+          isValidClientAdvanceOnApprove(inc, ext)
+        ) ||
+        (
+          ext.status == 'PENDING' &&
+          inc.status == 'REJECTED' &&
+          keys.hasOnly(['status', 'accessCodeAttempt', 'updatedAt'])
+        ) ||
+        (
+          ext.status == 'APPROVED' &&
+          inc.status == 'APPROVED' &&
+          ext.get('workOrderStatus', '') in ['', 'SCHEDULED'] &&
+          keys.hasOnly(['scheduledDate', 'scheduledTime', 'rescheduleUnlocked', 'accessCodeAttempt', 'updatedAt']) &&
+          inc.get('rescheduleUnlocked', false) == false &&
+          ('scheduledDate' in inc) && inc.scheduledDate is string && inc.scheduledDate.matches('^\\d{2}/\\d{2}/\\d{4}$') &&
+          ('scheduledTime' in inc) && inc.scheduledTime is string && inc.scheduledTime.matches('^\\d{2}:\\d{2}$') &&
+          !((inc.scheduledDate + '_' + inc.scheduledTime) in ext.bookedSlots)
+        );
+    }
+
+    function isValidClientPostApproveUpdate(inc, ext, keys) {
+      return (
+          ext.status == 'APPROVED' &&
+          inc.status == 'APPROVED' &&
+          ext.get('workOrderStatus', '') != 'CANCELLED' &&
+          ext.get('advanceReceiptStatus', '') == 'REJECTED' &&
+          keys.hasOnly(['advanceReceiptStatus', 'advanceReceiptName', 'advanceReceiptMime', 'accessCodeAttempt', 'updatedAt']) &&
+          inc.get('advanceReceiptStatus', '') == 'PENDING_REVIEW' &&
+          inc.get('advanceReceiptName', '') is string && inc.get('advanceReceiptName', '').size() >= 1 && inc.get('advanceReceiptName', '').size() <= 160 &&
+          inc.get('advanceReceiptMime', '') in ['image/jpeg', 'image/png', 'application/pdf']
+        ) ||
+        (
+          keys.hasOnly(['finalPaymentMethod', 'finalPaymentAmount', 'finalReceiptStatus', 'finalReceiptName', 'finalReceiptMime', 'accessCodeAttempt', 'updatedAt']) &&
+          isValidClientFinalPayment(inc, ext)
+        ) ||
+        (
+          ext.status == 'APPROVED' &&
+          inc.status == 'APPROVED' &&
+          ext.get('workOrderStatus', '') == 'COMPLETED' &&
+          (ext.get('completedAtMillis', 0) <= 0 || request.time.toMillis() >= ext.completedAtMillis + 86400000) &&
+          keys.hasOnly(['warrantyClaimStatus', 'warrantyClaimId', 'warrantyClaimDescription', 'warrantyClaimDate', 'warrantyClaimPhotoCount', 'accessCodeAttempt', 'updatedAt']) &&
+          inc.get('warrantyClaimStatus', '') == 'OPEN' &&
+          inc.get('warrantyClaimDescription', '') is string && inc.get('warrantyClaimDescription', '').size() >= 3 && inc.get('warrantyClaimDescription', '').size() <= 1500 &&
+          inc.get('warrantyClaimPhotoCount', 0) is int && inc.get('warrantyClaimPhotoCount', 0) >= 0 && inc.get('warrantyClaimPhotoCount', 0) <= 4
+        );
+    }
+
+    function isValidAdvanceReceiptParent(token, receiptId, beforeQuote, afterQuote) {
+      return isValidPinAttempt(token, incoming(), beforeQuote) &&
+        (
+          (
+            receiptId == 'receipt' &&
+            beforeQuote.status in ['PENDING', 'APPROVED'] &&
+            afterQuote.status == 'APPROVED' &&
+            afterQuote.advancePaymentMethod == 'PIX' &&
+            afterQuote.advanceReceiptStatus == 'PENDING_REVIEW'
+          ) ||
+          (
+            receiptId == 'final_receipt' &&
+            beforeQuote.status == 'APPROVED' &&
+            ('workOrderStatus' in beforeQuote) && beforeQuote.workOrderStatus == 'COMPLETED' &&
+            afterQuote.finalPaymentMethod == 'PIX' &&
+            afterQuote.finalReceiptStatus == 'PENDING_REVIEW'
+          )
+        );
+    }
+
     function isValidWorkOrder(data, userId) {
       return data.userId == userId &&
-        isValidBoundedString(data.osNumber, 1, 32) &&
+        data.osNumber is string && data.osNumber.size() >= 1 && data.osNumber.size() <= 32 &&
         data.osSequence is int && data.osSequence >= 1 && data.osSequence <= 999999 &&
-        isValidOptionalString(data, 'quoteId', 128) &&
-        isValidBoundedString(data.clientId, 1, 128) &&
-        isValidBoundedString(data.clientName, 1, 120) &&
-        isValidBoundedString(data.clientPhone, 0, 25) &&
-        isValidBoundedString(data.clientAddress, 0, 300) &&
-        isValidBoundedString(data.serviceType, 1, 100) &&
-        isValidBoundedString(data.description, 0, 2000) &&
+        (!('quoteId' in data) || (data.quoteId is string && data.quoteId.size() <= 128)) &&
+        data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+        data.clientPhone is string && data.clientPhone.size() <= 25 &&
+        data.clientAddress is string && data.clientAddress.size() <= 300 &&
+        data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 100 &&
+        data.description is string && data.description.size() <= 2000 &&
         data.closedValue is number && data.closedValue >= 0 && data.closedValue <= 29999999 &&
-        isValidBoundedString(data.scheduledDate, 0, 30) &&
-        isValidOptionalString(data, 'scheduledTime', 15) &&
-        isValidOptionalString(data, 'completedDate', 30) &&
+        data.scheduledDate is string && data.scheduledDate.size() <= 30 &&
+        (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 15)) &&
+        (!('completedDate' in data) || (data.completedDate is string && data.completedDate.size() <= 30)) &&
+        (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
+        (!('warrantyExpiresAt' in data) || (data.warrantyExpiresAt is string && data.warrantyExpiresAt.size() <= 30)) &&
         data.yearMonth is string && data.yearMonth.matches('^\\d{4}-\\d{2}$') &&
         data.status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL', 'COMPLETED', 'CANCELLED'] &&
-        data.paymentStatus in ['PENDING', 'RECEIVED'] &&
-        isValidOptionalString(data, 'paymentDate', 30) &&
+        data.paymentStatus in ['PENDING', 'PARTIAL', 'RECEIVED'] &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 29999999)) &&
+        (!('paymentDate' in data) || (data.paymentDate is string && data.paymentDate.size() <= 30)) &&
+        (!('advancePaymentPercent' in data) || (data.advancePaymentPercent is int && data.advancePaymentPercent >= 0 && data.advancePaymentPercent <= 100)) &&
+        (!('advancePaymentAmount' in data) || (data.advancePaymentAmount is number && data.advancePaymentAmount >= 0 && data.advancePaymentAmount <= 29999999)) &&
+        (!('advancePaymentMethod' in data) || (data.advancePaymentMethod is string && data.advancePaymentMethod.size() <= 30)) &&
+        (!('advanceReceiptStatus' in data) || data.advanceReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('paymentReceiptPath' in data) || (data.paymentReceiptPath is string && data.paymentReceiptPath.size() <= 500)) &&
+        (!('paymentReceiptName' in data) || (data.paymentReceiptName is string && data.paymentReceiptName.size() <= 160)) &&
+        (!('paymentReceiptMime' in data) || (data.paymentReceiptMime is string && data.paymentReceiptMime.size() <= 100)) &&
+        (!('finalPaymentMethod' in data) || (data.finalPaymentMethod is string && data.finalPaymentMethod.size() <= 30)) &&
+        (!('finalPaymentAmount' in data) || (data.finalPaymentAmount is number && data.finalPaymentAmount >= 0 && data.finalPaymentAmount <= 29999999)) &&
+        (!('finalReceiptStatus' in data) || data.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('finalReceiptPath' in data) || (data.finalReceiptPath is string && data.finalReceiptPath.size() <= 500)) &&
+        (!('finalReceiptName' in data) || (data.finalReceiptName is string && data.finalReceiptName.size() <= 160)) &&
+        (!('finalReceiptMime' in data) || (data.finalReceiptMime is string && data.finalReceiptMime.size() <= 100)) &&
+        (!('serviceMode' in data) || data.serviceMode in ['PREVENTIVE', 'INSTALLATION']) &&
         isValidPhotoList(data.beforePhotoPaths) &&
         isValidPhotoList(data.afterPhotoPaths) &&
-        isValidOptionalString(data, 'signaturePath', 500) &&
-        isValidOptionalString(data, 'signatureUnavailableReason', 500) &&
-        isValidOptionalString(data, 'finalNotes', 2000) &&
+        (!('signaturePath' in data) || (data.signaturePath is string && data.signaturePath.size() <= 500)) &&
+        (!('signatureUnavailableReason' in data) || (data.signatureUnavailableReason is string && data.signatureUnavailableReason.size() <= 500)) &&
+        (!('finalNotes' in data) || (data.finalNotes is string && data.finalNotes.size() <= 2000)) &&
+        (!('nextMaintenanceDate' in data) || (data.nextMaintenanceDate is string && data.nextMaintenanceDate.size() <= 30)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkOrderMutableFields(data) {
+      return data.scheduledDate is string && data.scheduledDate.size() <= 30 &&
+        (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 15)) &&
+        (!('completedDate' in data) || (data.completedDate is string && data.completedDate.size() <= 30)) &&
+        (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
+        (!('warrantyExpiresAt' in data) || (data.warrantyExpiresAt is string && data.warrantyExpiresAt.size() <= 30)) &&
+        data.status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL', 'COMPLETED', 'CANCELLED'] &&
+        data.paymentStatus in ['PENDING', 'PARTIAL', 'RECEIVED'] &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 29999999)) &&
+        (!('paymentDate' in data) || (data.paymentDate is string && data.paymentDate.size() <= 30)) &&
+        (!('advanceReceiptStatus' in data) || data.advanceReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('paymentReceiptPath' in data) || (data.paymentReceiptPath is string && data.paymentReceiptPath.size() <= 500)) &&
+        (!('paymentReceiptName' in data) || (data.paymentReceiptName is string && data.paymentReceiptName.size() <= 160)) &&
+        (!('paymentReceiptMime' in data) || (data.paymentReceiptMime is string && data.paymentReceiptMime.size() <= 100)) &&
+        (!('finalPaymentMethod' in data) || (data.finalPaymentMethod is string && data.finalPaymentMethod.size() <= 30)) &&
+        (!('finalPaymentAmount' in data) || (data.finalPaymentAmount is number && data.finalPaymentAmount >= 0 && data.finalPaymentAmount <= 29999999)) &&
+        (!('finalReceiptStatus' in data) || data.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
+        (!('finalReceiptPath' in data) || (data.finalReceiptPath is string && data.finalReceiptPath.size() <= 500)) &&
+        (!('finalReceiptName' in data) || (data.finalReceiptName is string && data.finalReceiptName.size() <= 160)) &&
+        (!('finalReceiptMime' in data) || (data.finalReceiptMime is string && data.finalReceiptMime.size() <= 100)) &&
+        (!('serviceMode' in data) || data.serviceMode in ['PREVENTIVE', 'INSTALLATION']) &&
+        isValidPhotoList(data.beforePhotoPaths) &&
+        isValidPhotoList(data.afterPhotoPaths) &&
+        (!('signaturePath' in data) || (data.signaturePath is string && data.signaturePath.size() <= 500)) &&
+        (!('signatureUnavailableReason' in data) || (data.signatureUnavailableReason is string && data.signatureUnavailableReason.size() <= 500)) &&
+        (!('finalNotes' in data) || (data.finalNotes is string && data.finalNotes.size() <= 2000)) &&
+        (!('nextMaintenanceDate' in data) || (data.nextMaintenanceDate is string && data.nextMaintenanceDate.size() <= 30)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isWorkOrderLifecycleUpdate(inc, ext, keys) {
+      return (ext.status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL'] &&
+          keys.hasOnly(['status', 'scheduledDate', 'scheduledTime', 'completedDate', 'completedAtMillis', 'warrantyExpiresAt', 'serviceMode', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'nextMaintenanceDate', 'paymentReceiptPath', 'paymentReceiptName', 'paymentReceiptMime', 'updatedAt']) &&
+          (inc.status != 'COMPLETED' || canCompleteWorkOrder(inc))) ||
+        (ext.status == 'COMPLETED' &&
+          inc.status in ['SCHEDULED', 'IN_PROGRESS'] &&
+          keys.hasOnly(['status', 'updatedAt'])) ||
+        (ext.status == 'COMPLETED' &&
+          inc.status == ext.status &&
+          keys.hasOnly(['nextMaintenanceDate', 'updatedAt']));
+    }
+
+    function isWorkOrderPaymentUpdate(inc, ext, keys) {
+      return (ext.status == 'COMPLETED' &&
+          inc.status == ext.status &&
+          ext.paymentStatus in ['PENDING', 'PARTIAL'] &&
+          inc.paymentStatus in ['PARTIAL', 'RECEIVED'] &&
+          inc.get('paidAmount', 0) >= ext.get('paidAmount', 0) &&
+          inc.get('paidAmount', 0) <= ext.closedValue + 0.01 &&
+          keys.hasOnly(['paymentStatus', 'paidAmount', 'paymentDate', 'finalReceiptStatus', 'updatedAt'])) ||
+        (ext.status != 'CANCELLED' &&
+          inc.status == ext.status &&
+          ext.get('advancePaymentAmount', 0) > 0 &&
+          ext.paymentStatus in ['PENDING', 'PARTIAL'] &&
+          inc.paymentStatus in ['PARTIAL', 'RECEIVED'] &&
+          inc.get('advanceReceiptStatus', '') == 'CONFIRMED' &&
+          inc.get('paidAmount', 0) >= ext.get('paidAmount', 0) &&
+          inc.get('paidAmount', 0) <= ext.closedValue + 0.01 &&
+          keys.hasOnly(['paymentStatus', 'paidAmount', 'paymentDate', 'advanceReceiptStatus', 'updatedAt'])) ||
+        (inc.status == ext.status &&
+          keys.hasOnly(['advanceReceiptStatus', 'paymentReceiptPath', 'paymentReceiptName', 'paymentReceiptMime', 'updatedAt'])) ||
+        (inc.status == ext.status &&
+          keys.hasOnly(['finalPaymentMethod', 'finalPaymentAmount', 'finalReceiptStatus', 'finalReceiptPath', 'finalReceiptName', 'finalReceiptMime', 'updatedAt']));
+    }
+
+    function isValidExpense(data, userId) {
+      return data.userId == userId &&
+        isValidBoundedString(data.description, 1, 160) &&
+        data.amount is number && data.amount > 0 && data.amount <= 9999999 &&
+        data.category in ['FUEL', 'MATERIAL', 'TOOLS', 'FOOD', 'OTHER'] &&
+        isValidBoundedString(data.dateBr, 8, 30) &&
+        data.yearMonth is string && data.yearMonth.matches('^\\d{4}-\\d{2}$') &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -244,33 +581,68 @@ service cloud.firestore {
 
       allow create: if isOwner(incoming().ownerUid) &&
         isValidId(token) &&
-        incoming().status == 'PENDING' &&
+        incoming().status in ['PENDING', 'APPROVED'] &&
         isValidPublicQuote(incoming());
 
+      allow update: if isOwner(resource.data.ownerUid) &&
+        isValidId(token) &&
+        isValidOwnerPublicQuoteUpdate(
+          request.resource.data,
+          resource.data,
+          request.resource.data.diff(resource.data).affectedKeys()
+        );
+
       allow update: if isValidId(token) &&
-        isValidPublicQuote(incoming()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().quoteId == existing().quoteId &&
+        isValidPinAttempt(token, request.resource.data, resource.data) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.quoteId == resource.data.quoteId &&
+        isValidTimestamp(request.resource.data.updatedAt) &&
         (
-          isOwner(existing().ownerUid) ||
-          (
-            existing().status == 'PENDING' &&
-            incoming().status == 'APPROVED' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scheduledDate', 'scheduledTime', 'accessCodeAttempt', 'updatedAt']) &&
-            isValidPinAttempt(token, incoming(), existing()) &&
-            incoming().scheduledDate is string && incoming().scheduledDate.matches('^\\d{2}/\\d{2}/\\d{4}$') &&
-            incoming().scheduledTime is string && incoming().scheduledTime.matches('^\\d{2}:\\d{2}$') &&
-            !((incoming().scheduledDate + '_' + incoming().scheduledTime) in existing().bookedSlots)
-          ) ||
-          (
-            existing().status == 'PENDING' &&
-            incoming().status == 'REJECTED' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'accessCodeAttempt', 'updatedAt']) &&
-            isValidPinAttempt(token, incoming(), existing())
-          )
+          isValidClientScheduleOrRejectUpdate(request.resource.data, resource.data, request.resource.data.diff(resource.data).affectedKeys()) ||
+          isValidClientPostApproveUpdate(request.resource.data, resource.data, request.resource.data.diff(resource.data).affectedKeys())
         );
 
       allow delete: if isSignedIn() && isOwner(existing().ownerUid);
+
+      match /advanceReceipts/{receiptId} {
+        allow get, list: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+
+        allow create, update: if isValidId(token) &&
+          receiptId in ['receipt', 'final_receipt'] &&
+          incoming().fileName is string && incoming().fileName.size() >= 1 && incoming().fileName.size() <= 160 &&
+          incoming().mimeType in ['image/jpeg', 'image/png', 'application/pdf'] &&
+          incoming().dataUrl is string && incoming().dataUrl.size() >= 25 && incoming().dataUrl.size() <= 750000 &&
+          (
+            incoming().dataUrl[0:23] == 'data:image/jpeg;base64,' ||
+            incoming().dataUrl[0:22] == 'data:image/png;base64,' ||
+            incoming().dataUrl[0:28] == 'data:application/pdf;base64,'
+          ) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidAdvanceReceiptParent(
+            token,
+            receiptId,
+            get(/databases/$(database)/documents/publicQuotes/$(token)).data,
+            getAfter(/databases/$(database)/documents/publicQuotes/$(token)).data
+          );
+
+        allow delete: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+      }
+
+      match /warrantyPhotos/{photoId} {
+        allow get, list: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+
+        allow create, update: if isValidId(token) &&
+          photoId in ['0', '1', '2', '3'] &&
+          get(/databases/$(database)/documents/publicQuotes/$(token)).data.status == 'APPROVED' &&
+          get(/databases/$(database)/documents/publicQuotes/$(token)).data.workOrderStatus == 'COMPLETED' &&
+          isValidPinAttempt(token, incoming(), get(/databases/$(database)/documents/publicQuotes/$(token)).data) &&
+          incoming().claimId is string && incoming().claimId.size() >= 1 && incoming().claimId.size() <= 64 &&
+          incoming().dataUrl is string && incoming().dataUrl.size() >= 25 && incoming().dataUrl.size() <= 300000 &&
+          incoming().dataUrl[0:23] == 'data:image/jpeg;base64,' &&
+          isValidTimestamp(incoming().createdAt);
+
+        allow delete: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+      }
     }
 
     match /users/{userId} {
@@ -280,7 +652,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         isValidId(userId) &&
         incoming().keys().hasAll(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'logoPath', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -289,7 +661,7 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'logoPath', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['nextOsNumber', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['nextQuoteNumber', 'updatedAt'])
         );
@@ -328,7 +700,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(clientId) &&
           incoming().keys().hasAll(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'notes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'createdAt', 'updatedAt']) &&
           isValidClient(incoming(), userId);
 
         allow update: if isOwner(userId) &&
@@ -336,7 +708,7 @@ service cloud.firestore {
           isValidClient(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'notes', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(clientId);
       }
@@ -368,7 +740,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(visitId) &&
           incoming().keys().hasAll(['userId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'status', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'findings', 'actionsTaken', 'status', 'createdAt', 'updatedAt']) &&
           incoming().status == 'SCHEDULED' &&
           isValidTechVisit(incoming(), userId);
 
@@ -377,7 +749,7 @@ service cloud.firestore {
           isValidTechVisit(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'status', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientPhone', 'clientAddress', 'scheduledDate', 'scheduledTime', 'visitFee', 'notes', 'findings', 'actionsTaken', 'status', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(visitId);
       }
@@ -404,6 +776,8 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'publicToken', 'accessCode', 'updatedAt'])) ||
             (existing().status == 'PENDING' && incoming().status == 'APPROVED' &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'linkedOsId', 'linkedOsNumber', 'scheduledDate', 'scheduledTime', 'updatedAt'])) ||
+            (existing().status == 'APPROVED' && incoming().status == 'PENDING' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'linkedOsId', 'linkedOsNumber', 'scheduledDate', 'scheduledTime', 'updatedAt'])) ||
             (existing().status == 'PENDING' && incoming().status == 'REJECTED' &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           );
@@ -418,30 +792,44 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(workOrderId) &&
           incoming().keys().hasAll(['userId', 'osNumber', 'osSequence', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'closedValue', 'scheduledDate', 'yearMonth', 'status', 'paymentStatus', 'beforePhotoPaths', 'afterPhotoPaths', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'osNumber', 'osSequence', 'quoteId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'closedValue', 'scheduledDate', 'scheduledTime', 'completedDate', 'yearMonth', 'status', 'paymentStatus', 'paymentDate', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'osNumber', 'osSequence', 'quoteId', 'clientId', 'clientName', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'closedValue', 'scheduledDate', 'scheduledTime', 'completedDate', 'completedAtMillis', 'warrantyExpiresAt', 'yearMonth', 'status', 'paymentStatus', 'paidAmount', 'paymentDate', 'advancePaymentPercent', 'advancePaymentAmount', 'advancePaymentMethod', 'advanceReceiptStatus', 'paymentReceiptPath', 'paymentReceiptName', 'paymentReceiptMime', 'finalPaymentMethod', 'finalPaymentAmount', 'finalReceiptStatus', 'finalReceiptPath', 'finalReceiptName', 'finalReceiptMime', 'serviceMode', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'nextMaintenanceDate', 'createdAt', 'updatedAt']) &&
           incoming().status == 'SCHEDULED' &&
           incoming().paymentStatus == 'PENDING' &&
           isValidWorkOrder(incoming(), userId);
 
         allow update: if isOwner(userId) &&
           isValidId(workOrderId) &&
-          isValidWorkOrder(incoming(), userId) &&
-          incoming().userId == existing().userId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().osSequence == existing().osSequence &&
-          incoming().osNumber == existing().osNumber &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.osSequence == resource.data.osSequence &&
+          request.resource.data.osNumber == resource.data.osNumber &&
           (
-            (existing().status in ['SCHEDULED', 'IN_PROGRESS', 'WAITING_MATERIAL'] &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scheduledDate', 'scheduledTime', 'completedDate', 'beforePhotoPaths', 'afterPhotoPaths', 'signaturePath', 'signatureUnavailableReason', 'finalNotes', 'updatedAt']) &&
-              (incoming().status != 'COMPLETED' || canCompleteWorkOrder(incoming()))) ||
-            (existing().status != 'CANCELLED' &&
-              incoming().status == existing().status &&
-              existing().paymentStatus == 'PENDING' &&
-              incoming().paymentStatus == 'RECEIVED' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentDate', 'updatedAt']))
-          );
+            isWorkOrderLifecycleUpdate(request.resource.data, resource.data, request.resource.data.diff(resource.data).affectedKeys()) ||
+            isWorkOrderPaymentUpdate(request.resource.data, resource.data, request.resource.data.diff(resource.data).affectedKeys())
+          ) &&
+          isValidWorkOrderMutableFields(request.resource.data);
 
         allow delete: if isOwner(userId) && isValidId(workOrderId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          incoming().keys().hasAll(['userId', 'description', 'amount', 'category', 'dateBr', 'yearMonth', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'description', 'amount', 'category', 'dateBr', 'yearMonth', 'createdAt', 'updatedAt']) &&
+          isValidExpense(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'amount', 'category', 'dateBr', 'yearMonth', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(expenseId);
       }
     }
   }

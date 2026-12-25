@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +28,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assignment
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +76,7 @@ import com.example.ui.theme.EmeraldLight
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.ProGold
+import com.example.ui.theme.StatusRed
 import com.example.util.BrazilUtils
 
 @Composable
@@ -69,15 +86,21 @@ fun HomeScreen(
     quotes: List<Quote>,
     workOrders: List<WorkOrder>,
     clientsCount: Int,
+    activeWarrantyClaimsCount: Int = 0,
+    overdueWorkOrders: List<WorkOrder> = emptyList(),
+    hideMonetaryValues: Boolean = false,
+    onToggleHideMonetaryValues: () -> Unit = {},
     onNewClient: () -> Unit,
     onNewQuote: () -> Unit,
     onOpenWorkOrders: () -> Unit,
+    onOpenWarrantyClaims: () -> Unit = {},
     onOpenFinance: () -> Unit,
-    onOpenQuoteApproval: (Quote) -> Unit,
+    onOpenPendingQuote: (Quote) -> Unit,
     onOpenWorkOrderDetail: (WorkOrder) -> Unit,
     onOpenProUpgrade: () -> Unit,
 ) {
-    val pendingQuotes = quotes.filter { it.statusEnum == QuoteStatus.PENDING }.take(3)
+    fun money(amount: Double): String = if (hideMonetaryValues) "*****" else BrazilUtils.formatCurrency(amount)
+    var showOverduePicker by remember { mutableStateOf(false) }
     val activeOrders = workOrders.filter {
         it.statusEnum == WorkOrderStatus.SCHEDULED ||
             it.statusEnum == WorkOrderStatus.IN_PROGRESS ||
@@ -169,13 +192,29 @@ fun HomeScreen(
 
                         Spacer(Modifier.height(18.dp))
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Faturado em ${BrazilUtils.formatMonthLabel(finance.selectedMonth)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFCBD5E1),
+                            )
+                            IconButton(
+                                onClick = onToggleHideMonetaryValues,
+                                modifier = Modifier.testTag("home_toggle_money_visibility"),
+                            ) {
+                                Icon(
+                                    imageVector = if (hideMonetaryValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (hideMonetaryValues) "Mostrar valores" else "Ocultar valores",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
                         Text(
-                            text = "Faturado em ${BrazilUtils.formatMonthLabel(finance.selectedMonth)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1),
-                        )
-                        Text(
-                            text = BrazilUtils.formatCurrency(finance.totalBilled),
+                            text = money(finance.totalBilled),
                             style = MaterialTheme.typography.displaySmall,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
@@ -189,13 +228,13 @@ fun HomeScreen(
                         ) {
                             MiniHeroMetric(
                                 label = "Recebido",
-                                value = BrazilUtils.formatCurrency(finance.receivedTotal),
+                                value = money(finance.receivedTotal),
                                 dotColor = EmeraldLight,
                                 modifier = Modifier.weight(1f),
                             )
                             MiniHeroMetric(
                                 label = "A receber",
-                                value = BrazilUtils.formatCurrency(finance.toReceiveTotal),
+                                value = money(finance.toReceiveTotal),
                                 dotColor = ProGold,
                                 modifier = Modifier.weight(1f),
                             )
@@ -214,7 +253,7 @@ fun HomeScreen(
                 QuickActionTile(
                     icon = Icons.Rounded.PersonAdd,
                     label = "Novo\nCliente",
-                    tint = NavyPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     bg = MaterialTheme.colorScheme.primaryContainer,
                     onClick = onNewClient,
                     tag = "home_new_client_button",
@@ -238,6 +277,187 @@ fun HomeScreen(
                     tag = "home_open_os_button",
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+
+        // Prominent Warranty Alert button — ONLY visible when at least one warranty claim is active
+        if (activeWarrantyClaimsCount > 0) {
+            item {
+                val infiniteTransition = rememberInfiniteTransition(label = "warranty_pulse")
+                val pulsingBorderColor by infiniteTransition.animateColor(
+                    initialValue = StatusRed,
+                    targetValue = Color(0xFFFCA5A5),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 650),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "warranty_border_color",
+                )
+                val isDarkSurface = MaterialTheme.colorScheme.surface.red < 0.25f
+                val cardBg = if (isDarkSurface) Color(0xFF450A0A) else Color(0xFFFDECEA)
+                val accentColor = if (isDarkSurface) Color(0xFFFCA5A5) else StatusRed
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardBg,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(width = 2.5.dp, color = pulsingBorderColor, shape = RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenWarrantyClaims)
+                        .testTag("home_warranty_alert_button"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(StatusRed),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ReportProblem,
+                                contentDescription = "Garantia acionada",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Garantia acionada",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = accentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = if (activeWarrantyClaimsCount == 1) {
+                                    "1 solicitação ativa • Toque para ver relato e fotos"
+                                } else {
+                                    "$activeWarrantyClaimsCount solicitações ativas • Toque para ver relato e fotos"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Surface(
+                            color = StatusRed,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = activeWarrantyClaimsCount.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Prominent Overdue OS Alert card — ONLY visible when at least one scheduled OS is past its start time
+        if (overdueWorkOrders.isNotEmpty()) {
+            item {
+                val infiniteTransition = rememberInfiniteTransition(label = "overdue_os_pulse")
+                val pulsingBorderColor by infiniteTransition.animateColor(
+                    initialValue = StatusRed,
+                    targetValue = Color(0xFFFCA5A5),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 650),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "overdue_os_border_color",
+                )
+                val isDarkSurface = MaterialTheme.colorScheme.surface.red < 0.25f
+                val cardBg = if (isDarkSurface) Color(0xFF450A0A) else Color(0xFFFDECEA)
+                val accentColor = if (isDarkSurface) Color(0xFFFCA5A5) else StatusRed
+                val firstOs = overdueWorkOrders.first()
+                val schedSummary = buildString {
+                    append(firstOs.scheduledDate)
+                    firstOs.scheduledTime?.takeIf { it.isNotBlank() }?.let { append(" às $it") }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardBg,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(width = 2.5.dp, color = pulsingBorderColor, shape = RoundedCornerShape(18.dp))
+                        .clickable {
+                            if (overdueWorkOrders.size == 1) {
+                                onOpenWorkOrderDetail(firstOs)
+                            } else {
+                                showOverduePicker = true
+                            }
+                        }
+                        .testTag("home_overdue_os_alert_button"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(StatusRed),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = "OS atrasada",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (overdueWorkOrders.size == 1) {
+                                    "OS atrasada • ${firstOs.osNumber}"
+                                } else {
+                                    "OS em atraso"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = accentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = if (overdueWorkOrders.size == 1) {
+                                    "${firstOs.clientName} ($schedSummary) • Toque para iniciar"
+                                } else {
+                                    "${overdueWorkOrders.size} ordens aguardando início • Toque para abrir"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            color = StatusRed,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = overdueWorkOrders.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -313,91 +533,6 @@ fun HomeScreen(
             }
         }
 
-        // Pending Quotes Section
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Orçamentos pendentes",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                TextButton(onClick = onNewQuote) {
-                    Text("+ Criar")
-                }
-            }
-        }
-
-        if (pendingQuotes.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Rounded.Description,
-                    title = "Nenhum orçamento aguardando",
-                    message = "Crie um orçamento profissional com PDF e envie pelo WhatsApp para fechar mais serviços.",
-                    actionLabel = "Criar orçamento",
-                    onAction = onNewQuote,
-                )
-            }
-        } else {
-            items(pendingQuotes, key = { it.id }) { quote ->
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${quote.displayCode} • ${quote.clientName}",
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            QuoteStatusBadge(quote.statusEnum)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = quote.serviceType,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = BrazilUtils.formatCurrency(quote.totalValue),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = EmeraldSecondary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Button(
-                                onClick = { onOpenQuoteApproval(quote) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
-                                modifier = Modifier.height(48.dp),
-                            ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Aprovar e Gerar OS")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Active Work Orders
         item {
             Row(
@@ -429,9 +564,7 @@ fun HomeScreen(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenWorkOrderDetail(os) },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
@@ -460,7 +593,7 @@ fun HomeScreen(
                             WorkOrderStatusBadge(os.statusEnum)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = BrazilUtils.formatCurrency(os.closedValue),
+                                text = money(os.closedValue),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
@@ -472,6 +605,53 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(12.dp)) }
+    }
+
+    if (showOverduePicker && overdueWorkOrders.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showOverduePicker = false },
+            title = { Text("OS em atraso (${overdueWorkOrders.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    overdueWorkOrders.forEach { os ->
+                        val whenStr = buildString {
+                            append(os.scheduledDate)
+                            os.scheduledTime?.takeIf { it.isNotBlank() }?.let { append(" às $it") }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showOverduePicker = false
+                                    onOpenWorkOrderDetail(os)
+                                }
+                                .testTag("home_overdue_picker_item_${os.id}"),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "${os.osNumber} • ${os.clientName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "${os.serviceType} • $whenStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusRed,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOverduePicker = false }) {
+                    Text("Fechar")
+                }
+            },
+        )
     }
 }
 

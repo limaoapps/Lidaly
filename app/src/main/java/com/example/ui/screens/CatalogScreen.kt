@@ -60,8 +60,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.AppPreferences
 import com.example.data.CatalogMaterial
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ProtectedDeleteDialog
+import com.example.ui.components.SearchFilterBar
 import com.example.ui.components.appTextFieldColors
 import com.example.ui.theme.EmeraldSecondary
 import com.example.util.BrazilUtils
@@ -72,6 +75,7 @@ val materialUnits = listOf("un", "m", "m²", "kg", "lt", "cx", "rl", "pç", "kit
 fun CatalogScreen(
     items: List<CatalogMaterial>,
     isBusy: Boolean,
+    deletePassword: String = AppPreferences.DEFAULT_DELETE_PASSWORD,
     onSave: (CatalogMaterial, () -> Unit) -> Unit,
     onDelete: (CatalogMaterial) -> Unit,
 ) {
@@ -96,17 +100,11 @@ fun CatalogScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Buscar material, unidade ou categoria") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    singleLine = true,
-                    colors = appTextFieldColors(),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("catalog_search_input"),
+                SearchFilterBar(
+                    query = search,
+                    onQueryChange = { search = it },
+                    placeholder = "Buscar material, unidade ou categoria",
+                    testTag = "catalog_search_input",
                 )
             }
 
@@ -229,20 +227,15 @@ fun CatalogScreen(
     }
 
     deleteCandidate?.let { mat ->
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Excluir material?") },
-            text = { Text("Remover \"${mat.name}\" do catálogo?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(mat)
-                    deleteCandidate = null
-                }) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+        ProtectedDeleteDialog(
+            itemTitle = "material",
+            itemDescription = "Deseja excluir \"${mat.name}\" do catálogo?",
+            expectedPassword = deletePassword,
+            onConfirmDelete = {
+                onDelete(mat)
+                deleteCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") }
-            },
+            onDismiss = { deleteCandidate = null },
         )
     }
 }
@@ -361,7 +354,10 @@ private fun CatalogItemFullScreenForm(
                 Spacer(Modifier.height(8.dp))
                 Button(
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldSecondary,
+                        contentColor = Color.White,
+                    ),
                     shape = RoundedCornerShape(16.dp),
                     onClick = {
                         val price = BrazilUtils.parseCurrency(priceInput)

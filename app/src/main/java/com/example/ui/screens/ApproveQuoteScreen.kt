@@ -58,6 +58,7 @@ import com.example.data.Quote
 import com.example.data.QuoteStatus
 import com.example.data.ScheduleConfig
 import com.example.data.UserProfile
+import com.example.ui.components.WhatsAppQuoteOptionsDialog
 import com.example.ui.components.appTextFieldColors
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
@@ -79,8 +80,17 @@ fun ApproveQuoteFullScreen(
     BackHandler(onBack = onBack)
 
     val nextOsCode = BrazilUtils.formatOsNumber(nextOsNumber)
-    var selectedDate by remember { mutableStateOf(quote.scheduledDate?.takeIf { it.isNotBlank() } ?: BrazilUtils.currentDateBr()) }
-    var selectedTime by remember { mutableStateOf(quote.scheduledTime.orEmpty()) }
+    val todayBr = remember { BrazilUtils.currentDateBr() }
+    val initialDate = remember(quote.scheduledDate) {
+        val qDate = quote.scheduledDate.orEmpty()
+        if (qDate.isNotBlank() && !BrazilUtils.isDateBeforeToday(qDate)) qDate else todayBr
+    }
+    val initialTime = remember(initialDate, quote.scheduledTime) {
+        val qTime = quote.scheduledTime.orEmpty()
+        if (qTime.isNotBlank() && !BrazilUtils.isDateTimeInPast(initialDate, qTime)) qTime else ""
+    }
+    var selectedDate by remember { mutableStateOf(initialDate) }
+    var selectedTime by remember { mutableStateOf(initialTime) }
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -145,6 +155,7 @@ fun ApproveQuoteFullScreen(
             CalendarMonthView(
                 selectedDateBr = selectedDate,
                 workDays = scheduleConfig.workDays,
+                blockPastDates = true,
                 onSelectDate = {
                     selectedDate = it
                     selectedTime = ""
@@ -162,6 +173,7 @@ fun ApproveQuoteFullScreen(
                 scheduleConfig = scheduleConfig,
                 bookedSlotLabels = bookedSlotLabels,
                 selectedTime = selectedTime,
+                blockPastTimes = true,
                 onSelectTime = {
                     selectedTime = it
                     error = null
@@ -186,10 +198,22 @@ fun ApproveQuoteFullScreen(
             Button(
                 enabled = !isBusy,
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldSecondary,
+                    contentColor = Color.White,
+                ),
                 onClick = {
                     when {
+                        BrazilUtils.isDateBeforeToday(selectedDate) -> {
+                            error = "Não é possível agendar em data anterior a hoje."
+                            selectedDate = BrazilUtils.currentDateBr()
+                            selectedTime = ""
+                        }
                         selectedTime.isBlank() -> error = "Selecione um horário livre para gerar a $nextOsCode."
+                        BrazilUtils.isTimePastToday(selectedDate, selectedTime) -> {
+                            error = "Esse horário já passou hoje segundo o relógio do aparelho. Escolha um horário futuro ou outra data."
+                            selectedTime = ""
+                        }
                         bookedSlotLabels.contains("${selectedDate}_${selectedTime}") -> error = "Este horário já foi reservado."
                         else -> onConfirm(selectedDate, selectedTime)
                     }
@@ -224,10 +248,11 @@ fun PublicQuotePreviewScreen(
     scheduleConfig: ScheduleConfig,
     bookedSlotLabels: Set<String>,
     publicQuoteBaseUrl: String,
+    whatsappShowMaterialPrices: Boolean,
+    whatsappShowTravelFee: Boolean,
+    whatsappShowLaborValue: Boolean = true,
     isBusy: Boolean,
-    onEnsurePublicLink: (Quote, (token: String, accessCode: String) -> Unit) -> Unit,
-    onApproveWithSchedule: (scheduledDate: String, scheduledTime: String, accessCodeAttempt: String) -> Unit,
-    onReject: (accessCodeAttempt: String) -> Unit,
+    onEnsurePublicLink: (Quote, showMaterialPrices: Boolean, showTravelFee: Boolean, showLaborValue: Boolean, (token: String, accessCode: String) -> Unit) -> Unit,
     onMessage: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -240,12 +265,10 @@ fun PublicQuotePreviewScreen(
     var pinInput by remember(quote.id) { mutableStateOf("") }
     var pinError by remember(quote.id) { mutableStateOf<String?>(null) }
     var isUnlocked by remember(quote.id) { mutableStateOf(false) }
-    var verifiedPin by remember(quote.id) { mutableStateOf("") }
-
-    var showScheduler by remember { mutableStateOf(false) }
-    var selectedDate by remember { mutableStateOf(BrazilUtils.currentDateBr()) }
-    var selectedTime by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var showWhatsAppOptions by remember { mutableStateOf(false) }
+    var previewShowMaterialPrices by remember(quote.id, whatsappShowMaterialPrices) { mutableStateOf(whatsappShowMaterialPrices) }
+    var previewShowTravelFee by remember(quote.id, whatsappShowTravelFee) { mutableStateOf(whatsappShowTravelFee) }
+    var previewShowLaborValue by remember(quote.id, whatsappShowLaborValue) { mutableStateOf(whatsappShowLaborValue) }
 
     val cleanBase = publicQuoteBaseUrl.trim().trimEnd('/')
     val sep = if (cleanBase.contains("?")) "&" else "?"
@@ -287,12 +310,12 @@ fun PublicQuotePreviewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, tint = NavyPrimary)
+                        Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(
                             text = "Link de aprovação do cliente",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                     Text(
@@ -302,7 +325,7 @@ fun PublicQuotePreviewScreen(
                     )
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -325,7 +348,7 @@ fun PublicQuotePreviewScreen(
                                         text = currentPin ?: "-----",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = NavyPrimary,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
@@ -339,7 +362,7 @@ fun PublicQuotePreviewScreen(
                                     if (!existingTok.isNullOrBlank() && currentPin != null) {
                                         copyPinAction(existingTok, currentPin)
                                     } else {
-                                        onEnsurePublicLink(quote, copyPinAction)
+                                        onEnsurePublicLink(quote, previewShowMaterialPrices, previewShowTravelFee, previewShowLaborValue, copyPinAction)
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
@@ -366,7 +389,7 @@ fun PublicQuotePreviewScreen(
                                 }
                                 val existing = quote.publicToken
                                 if (!existing.isNullOrBlank() && currentPin != null) copyAction(existing, currentPin)
-                                else onEnsurePublicLink(quote, copyAction)
+                                else onEnsurePublicLink(quote, previewShowMaterialPrices, previewShowTravelFee, previewShowLaborValue, copyAction)
                             },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -379,17 +402,11 @@ fun PublicQuotePreviewScreen(
                             Text("Copiar link")
                         }
                         Button(
-                            onClick = {
-                                val sendAction: (String, String) -> Unit = { token, pin ->
-                                    val link = "$cleanBase${sep}token=$token"
-                                    val msg = WhatsAppHelper.buildQuoteMessage(profile, quote, link, pin)
-                                    WhatsAppHelper.sendMessage(context, quote.clientPhone, msg)
-                                }
-                                val existing = quote.publicToken
-                                if (!existing.isNullOrBlank() && currentPin != null) sendAction(existing, currentPin)
-                                else onEnsurePublicLink(quote, sendAction)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                            onClick = { showWhatsAppOptions = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = WhatsAppGreen,
+                                contentColor = Color.White,
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -420,14 +437,14 @@ fun PublicQuotePreviewScreen(
                         Icon(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = null,
-                            tint = NavyPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(36.dp),
                         )
                         Text(
                             text = "Acesso protegido por senha",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             textAlign = TextAlign.Center,
                         )
                         Text(
@@ -464,7 +481,7 @@ fun PublicQuotePreviewScreen(
                             onClick = {
                                 when {
                                     expectedHash == null || quote.publicToken.isNullOrBlank() -> {
-                                        onEnsurePublicLink(quote) { _, _ ->
+                                        onEnsurePublicLink(quote, previewShowMaterialPrices, previewShowTravelFee, previewShowLaborValue) { _, _ ->
                                             pinError = "Link e senha gerados! Digite a senha exibida acima."
                                         }
                                     }
@@ -475,14 +492,16 @@ fun PublicQuotePreviewScreen(
                                         pinError = "Senha incorreta para este orçamento. Cada cliente possui uma senha exclusiva."
                                     }
                                     else -> {
-                                        verifiedPin = pinInput
                                         isUnlocked = true
                                         pinError = null
                                     }
                                 }
                             },
                             enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyPrimary,
+                                contentColor = Color.White,
+                            ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -509,10 +528,10 @@ fun PublicQuotePreviewScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Autônomo Pro" } },
+                        text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Lidaly" } },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = NavyPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = "${quote.displayCode} • ${quote.serviceType}",
@@ -526,17 +545,19 @@ fun PublicQuotePreviewScreen(
                         Text("Descrição", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(quote.description, style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (quote.materials.isNotBlank()) {
+                    val previewMaterials = WhatsAppHelper.formatMaterialsList(quote, previewShowMaterialPrices)
+                    if (previewMaterials.isNotBlank()) {
                         Text("Materiais", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(quote.materials, style = MaterialTheme.typography.bodySmall)
+                        Text(previewMaterials, style = MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider()
-                    DetailValueRow("Mão de obra", BrazilUtils.formatCurrency(quote.laborValue))
-                    if (quote.materialsTotal > 0) {
-                        DetailValueRow("Materiais", BrazilUtils.formatCurrency(quote.materialsTotal))
+                    val laborCombined = quote.laborValue + quote.travelFee
+                    val showBreakdown = previewShowLaborValue && (previewShowMaterialPrices || quote.materialsTotal <= 0.0)
+                    if (showBreakdown && laborCombined > 0) {
+                        DetailValueRow("Mão de obra", BrazilUtils.formatCurrency(laborCombined))
                     }
-                    if (quote.travelFee > 0) {
-                        DetailValueRow("Deslocamento", BrazilUtils.formatCurrency(quote.travelFee))
+                    if (previewShowMaterialPrices && quote.materialsTotal > 0) {
+                        DetailValueRow("Materiais", BrazilUtils.formatCurrency(quote.materialsTotal))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -587,110 +608,61 @@ fun PublicQuotePreviewScreen(
                     )
                 }
             } else {
-                if (!showScheduler) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { onReject(verifiedPin) },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .testTag("public_quote_reject_button"),
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Rejeitar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = { showScheduler = true },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .testTag("public_quote_approve_button"),
-                        ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Aprovar", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Escolha o dia desejado para a execução",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    CalendarMonthView(
-                        selectedDateBr = selectedDate,
-                        workDays = scheduleConfig.workDays,
-                        onSelectDate = {
-                            selectedDate = it
-                            selectedTime = ""
-                            error = null
-                        },
-                    )
-                    Text(
-                        text = "Horários livres ($selectedDate)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    AvailableSlotGrid(
-                        selectedDateBr = selectedDate,
-                        scheduleConfig = scheduleConfig,
-                        bookedSlotLabels = bookedSlotLabels,
-                        selectedTime = selectedTime,
-                        onSelectTime = {
-                            selectedTime = it
-                            error = null
-                        },
-                    )
-                    error?.let {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = it,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-                    Button(
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
-                        shape = RoundedCornerShape(16.dp),
-                        onClick = {
-                            if (selectedTime.isBlank()) {
-                                error = "Selecione um horário livre."
-                            } else {
-                                onApproveWithSchedule(selectedDate, selectedTime, verifiedPin)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("public_quote_confirm_schedule_button"),
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                        } else {
-                            Text("Confirmar aprovação e agendar", fontWeight = FontWeight.Bold)
-                        }
+                        Text(
+                            text = "Prévia somente leitura",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "Somente o cliente pode aprovar, recusar e agendar este orçamento pelo link e senha enviados no WhatsApp.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        )
                     }
                 }
             }
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showWhatsAppOptions) {
+        WhatsAppQuoteOptionsDialog(
+            quote = quote,
+            initialShowMaterialPrices = whatsappShowMaterialPrices,
+            initialShowTravelFee = whatsappShowTravelFee,
+            initialShowLaborValue = whatsappShowLaborValue,
+            onDismiss = { showWhatsAppOptions = false },
+            onSend = { showPrices, showTravel, showLabor ->
+                showWhatsAppOptions = false
+                previewShowMaterialPrices = showPrices
+                previewShowTravelFee = showTravel
+                previewShowLaborValue = showLabor
+                onEnsurePublicLink(quote, showPrices, showTravel, showLabor) { token, pin ->
+                    val link = "$cleanBase${sep}token=$token"
+                    val msg = WhatsAppHelper.buildQuoteMessage(
+                        profile = profile,
+                        quote = quote,
+                        publicApprovalUrl = link,
+                        accessCode = pin,
+                        showMaterialPrices = showPrices,
+                        showTravelFee = showTravel,
+                        showLaborValue = showLabor,
+                    )
+                    WhatsAppHelper.sendMessage(context, quote.clientPhone, msg)
+                }
+            },
+        )
     }
 }
 

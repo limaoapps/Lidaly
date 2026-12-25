@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -112,25 +114,69 @@ fun SearchFilterBar(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Limpar busca")
-                }
-            }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        colors = appTextFieldColors(),
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
             .fillMaxWidth()
-            .testTag(testTag),
-    )
+            .height(42.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(testTag),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Limpar busca",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(8.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -189,7 +235,7 @@ fun PaginationFooter(
                 Text(
                     text = "Carregar mais ${minOf(10, totalCount - shownCount)}",
                     fontWeight = FontWeight.Bold,
-                    color = NavyPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -244,6 +290,7 @@ fun WorkOrderStatusBadge(status: WorkOrderStatus) {
 fun PaymentStatusBadge(status: PaymentStatus) {
     val (fg, bg) = when (status) {
         PaymentStatus.PENDING -> StatusAmber to StatusAmberBg
+        PaymentStatus.PARTIAL -> StatusBlue to StatusBlueBg
         PaymentStatus.RECEIVED -> StatusGreen to StatusGreenBg
     }
     StatusBadge(label = status.label, textColor = fg, backgroundColor = bg)
@@ -480,7 +527,10 @@ fun SignaturePadDialog(
                         },
                         enabled = strokes.isNotEmpty(),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldSecondary,
+                            contentColor = Color.White,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -500,6 +550,8 @@ fun PhotoPreviewDialog(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
+    val meta = remember(path) { com.example.util.FileStorageHelper.loadPhotoMetadata(path) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -507,18 +559,62 @@ fun PhotoPreviewDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.92f))
+                .background(Color.Black.copy(alpha = 0.94f))
                 .padding(16.dp),
         ) {
-            AsyncImage(
-                model = File(path),
-                contentDescription = "Visualização da foto",
-                contentScale = ContentScale.Fit,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(16.dp)),
-            )
+                    .align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AsyncImage(
+                    model = File(path),
+                    contentDescription = meta?.name?.takeIf { it.isNotBlank() } ?: "Visualização da foto",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+                if (meta != null && (meta.name.isNotBlank() || meta.description.isNotBlank() || meta.timestamp.isNotBlank())) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0F172A).copy(alpha = 0.9f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (meta.name.isNotBlank()) {
+                                Text(
+                                    text = meta.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (meta.description.isNotBlank()) {
+                                Text(
+                                    text = meta.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFCBD5E1),
+                                )
+                            }
+                            if (meta.timestamp.isNotBlank()) {
+                                Text(
+                                    text = meta.timestamp,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -542,7 +638,10 @@ fun PhotoPreviewDialog(
 
 @Composable
 fun ProUpgradeDialog(
+    userEmail: String? = null,
+    trialUsed: Boolean = false,
     onDismiss: () -> Unit,
+    onStartTrial: () -> Unit = {},
     onActivatePro: () -> Unit,
 ) {
     Dialog(
@@ -560,11 +659,11 @@ fun ProUpgradeDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp),
+                        .height(132.dp),
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_pro_crest),
-                        contentDescription = "Plano Pro",
+                        contentDescription = "Lidaly Pro",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -579,36 +678,46 @@ fun ProUpgradeDialog(
                 }
 
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Star, contentDescription = null, tint = ProGold)
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Autônomo Pro",
+                            text = "Lidaly Pro",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Passe mais confiança e feche mais serviços sem limites mensais.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        text = "R$ 29,90/mês",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = EmeraldSecondary,
+                        fontWeight = FontWeight.ExtraBold,
                     )
+                    userEmail?.takeIf { it.isNotBlank() }?.let { email ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Vinculado ao e-mail: $email",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     val benefits = listOf(
-                        "Orçamentos e Ordens de Serviço ilimitados",
-                        "PDF personalizado sem marca do plano grátis",
-                        "Logo própria nos orçamentos e recibos",
-                        "Envio automático via WhatsApp",
-                        "Financeiro completo por competência mensal",
+                        "Orçamentos, clientes, catálogo e visitas ilimitados",
+                        "PDF sem marca d'água e com sua logo própria",
+                        "Chave Pix nos recibos e cobrança rápida no WhatsApp",
+                        "Financeiro completo com despesas e lucro líquido",
+                        "Duplicar orçamentos, follow-up e retorno recorrente",
+                        "Alertas reais na barra do celular com app fechado",
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         benefits.forEach { item ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -621,12 +730,37 @@ fun ProUpgradeDialog(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(item, style = MaterialTheme.typography.bodyMedium)
+                                Text(item, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
+
+                    if (!trialUsed) {
+                        Button(
+                            onClick = {
+                                onStartTrial()
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldSecondary,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("start_pro_trial_button"),
+                        ) {
+                            Text(
+                                text = "Testar 7 dias grátis",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
 
                     Button(
                         onClick = {
@@ -634,18 +768,28 @@ fun ProUpgradeDialog(
                             onDismiss()
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NavyPrimary,
+                            contentColor = Color.White,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(50.dp)
                             .testTag("activate_pro_button"),
                     ) {
                         Text(
-                            text = "Ativar Plano Pro (Demonstração)",
+                            text = "Ativar Lidaly Pro • R$ 29,90/mês",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Modo desenvolvimento: ativação simulada vinculada ao e-mail.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                     TextButton(onClick = onDismiss) {
                         Text("Continuar no Plano Grátis")
                     }

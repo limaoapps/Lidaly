@@ -160,7 +160,7 @@ fun MoreScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Autônomo Pro" } },
+                            text = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Lidaly" } },
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
@@ -201,11 +201,15 @@ fun MoreScreen(
         }
 
         items(MoreDestination.entries) { dest ->
-            val iconColor = if (dest.useEmeraldAccent) EmeraldSecondary else NavyPrimary
             val iconBg = if (dest.useEmeraldAccent) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
                 MaterialTheme.colorScheme.primaryContainer
+            }
+            val iconColor = if (dest.useEmeraldAccent) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onPrimaryContainer
             }
             val badge = badgeFor(dest)
 

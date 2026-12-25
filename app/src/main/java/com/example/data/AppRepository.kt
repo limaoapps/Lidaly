@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.example.util.BrazilUtils
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -7,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +41,7 @@ class AppRepository(private val db: FirebaseFirestore) {
     private fun quotesCol(uid: String) = userDoc(uid).collection("quotes")
     private fun workOrdersCol(uid: String) = userDoc(uid).collection("workOrders")
     private fun appointmentsCol(uid: String) = userDoc(uid).collection("appointments")
+    private fun expensesCol(uid: String) = userDoc(uid).collection("expenses")
     private fun scheduleConfigDoc(uid: String) = userDoc(uid).collection("scheduleConfig").document("default")
     private fun publicQuotesCol() = db.collection("publicQuotes")
 
@@ -89,7 +92,13 @@ class AppRepository(private val db: FirebaseFirestore) {
                 "trade" to "Prestador de Serviços",
                 "document" to "",
                 "phone" to "",
+                "address" to "",
+                "pixKey" to "",
+                "pixKeyType" to "",
                 "plan" to PlanType.FREE.name,
+                "subscriptionEmail" to "",
+                "subscriptionExpiresAt" to "",
+                "trialUsed" to false,
                 "nextOsNumber" to 1L,
                 "nextQuoteNumber" to 1L,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -118,6 +127,9 @@ class AppRepository(private val db: FirebaseFirestore) {
         trade: String,
         document: String,
         phone: String,
+        address: String,
+        pixKey: String,
+        pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
     ): Result<Unit> {
@@ -132,10 +144,41 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("trade", trade.trim().take(80))
                 put("document", document.trim().take(20))
                 put("phone", phone.trim().take(25))
+                put("address", address.trim().take(300))
+                put("pixKey", pixKey.trim().take(140))
+                put("pixKeyType", pixKeyType.trim().take(30))
                 put("plan", plan.name)
                 if (!logoPath.isNullOrBlank()) put("logoPath", logoPath.take(500))
                 put("updatedAt", FieldValue.serverTimestamp())
             }
+            ref.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSubscription(
+        plan: PlanType,
+        subscriptionEmail: String,
+        subscriptionExpiresAt: String,
+        trialUsed: Boolean,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid)
+            path = ref.path
+            val payload = mapOf(
+                "plan" to plan.name,
+                "subscriptionEmail" to subscriptionEmail.trim().take(160),
+                "subscriptionExpiresAt" to subscriptionExpiresAt.trim().take(20),
+                "trialUsed" to trialUsed,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
             ref.update(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -213,6 +256,18 @@ class AppRepository(private val db: FirebaseFirestore) {
             val ref = appointmentsCol(uid).document(docId)
             path = ref.path
 
+            val cleanDate = appointment.scheduledDate.trim().take(30)
+            val cleanTime = appointment.scheduledTime.trim().take(15)
+            if (isNew && cleanDate.isNotBlank() && cleanTime.isNotBlank() && BrazilUtils.isDateTimeInPast(cleanDate, cleanTime)) {
+                throw IllegalArgumentException("Não é possível agendar em data ou horário anterior ao atual.")
+            }
+            val newSlotLabel = if (cleanDate.isNotBlank() && cleanTime.isNotBlank()) "${cleanDate}_${cleanTime}" else ""
+            val oldSnap = if (!isNew) ref.get().await() else null
+            val oldDate = oldSnap?.getString("scheduledDate").orEmpty().trim()
+            val oldTime = oldSnap?.getString("scheduledTime").orEmpty().trim()
+            val oldSlotKey = oldSnap?.getString("slotKey").orEmpty()
+            val oldSlotLabel = if (oldDate.isNotBlank() && oldTime.isNotBlank()) "${oldDate}_${oldTime}" else ""
+
             val base = buildMap<String, Any> {
                 put("slotKey", slotKey)
                 put("clientId", appointment.clientId.take(128))
@@ -220,8 +275,8 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("clientPhone", appointment.clientPhone.trim().take(25))
                 put("clientAddress", appointment.clientAddress.trim().take(300))
                 put("serviceType", appointment.serviceType.trim().take(120))
-                put("scheduledDate", appointment.scheduledDate.trim().take(30))
-                put("scheduledTime", appointment.scheduledTime.trim().take(15))
+                put("scheduledDate", cleanDate)
+                put("scheduledTime", cleanTime)
                 if (!appointment.quoteId.isNullOrBlank()) put("quoteId", appointment.quoteId.take(128))
                 if (!appointment.workOrderId.isNullOrBlank()) put("workOrderId", appointment.workOrderId.take(128))
                 if (!appointment.osNumber.isNullOrBlank()) put("osNumber", appointment.osNumber.take(32))
@@ -241,6 +296,17 @@ class AppRepository(private val db: FirebaseFirestore) {
             } else {
                 ref.update(base).await()
             }
+
+            // Keep public quote links' bookedSlots in sync with schedule changes
+            if (oldSlotLabel != newSlotLabel || appointment.statusEnum == AppointmentStatus.CANCELLED) {
+                val keysToRemove = setOf(oldSlotKey, oldSlotLabel, if (appointment.statusEnum == AppointmentStatus.CANCELLED) slotKey else "", if (appointment.statusEnum == AppointmentStatus.CANCELLED) newSlotLabel else "")
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val addLabel = if (appointment.statusEnum != AppointmentStatus.CANCELLED) newSlotLabel else ""
+                updateBookedSlotsOnPublicQuotes(uid, removeEntries = keysToRemove, addEntry = addLabel)
+            } else if (newSlotLabel.isNotBlank()) {
+                updateBookedSlotsOnPublicQuotes(uid, removeEntries = emptySet(), addEntry = newSlotLabel)
+            }
             Result.success(ref.id)
         } catch (e: CancellationException) {
             throw e
@@ -250,14 +316,222 @@ class AppRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteAppointment(appointmentId: String): Result<Unit> {
+    private suspend fun updateBookedSlotsOnPublicQuotes(
+        uid: String,
+        removeEntries: Set<String>,
+        addEntry: String = "",
+        excludeToken: String? = null,
+    ) {
+        if (removeEntries.isEmpty() && addEntry.isBlank()) return
+        val pubSnap = runCatching {
+            publicQuotesCol().whereEqualTo("ownerUid", uid).get().await()
+        }.onFailure {
+            Log.w(TAG, "Falha ao listar publicQuotes para sincronizar horários: ${it.message}")
+        }.getOrNull() ?: return
+
+        pubSnap.documents.forEach { doc ->
+            if (excludeToken != null && doc.id == excludeToken) return@forEach
+            val existingBooked = (doc.get("bookedSlots") as? List<*>)
+                ?.mapNotNull { it as? String }
+                .orEmpty()
+            val updated = existingBooked
+                .filterNot { it in removeEntries }
+                .toMutableList()
+            if (addEntry.isNotBlank() && addEntry !in updated) {
+                updated.add(addEntry)
+            }
+            if (updated != existingBooked) {
+                runCatching {
+                    doc.reference.update(
+                        mapOf(
+                            "bookedSlots" to updated.take(200),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao atualizar bookedSlots em publicQuotes/${doc.id}: ${it.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun releaseSlotAndResetLinks(
+        uid: String,
+        slotKey: String,
+        scheduledDate: String,
+        scheduledTime: String,
+        initialQuoteId: String?,
+        initialWorkOrderId: String?,
+        deleteUnworkedOs: Boolean,
+    ): String? {
+        var resolvedQuoteId = initialQuoteId?.takeIf { it.isNotBlank() }
+        var resolvedWorkOrderId = initialWorkOrderId?.takeIf { it.isNotBlank() }
+        var resolvedDate = scheduledDate.trim()
+        var resolvedTime = scheduledTime.trim()
+
+        // 1. Cross-resolve missing quoteId or workOrderId links
+        if (resolvedQuoteId == null && resolvedWorkOrderId != null) {
+            val osSnap = runCatching { workOrdersCol(uid).document(resolvedWorkOrderId).get().await() }.getOrNull()
+            resolvedQuoteId = osSnap?.getString("quoteId")?.takeIf { it.isNotBlank() }
+            if (resolvedDate.isBlank()) resolvedDate = osSnap?.getString("scheduledDate").orEmpty().trim()
+            if (resolvedTime.isBlank()) resolvedTime = osSnap?.getString("scheduledTime").orEmpty().trim()
+        }
+        if (resolvedQuoteId == null && resolvedWorkOrderId != null) {
+            val qMatch = runCatching {
+                quotesCol(uid).whereEqualTo("linkedOsId", resolvedWorkOrderId).limit(1).get().await()
+            }.getOrNull()
+            resolvedQuoteId = qMatch?.documents?.firstOrNull()?.id
+        }
+        if (resolvedWorkOrderId == null && resolvedQuoteId != null) {
+            val qSnap = runCatching { quotesCol(uid).document(resolvedQuoteId).get().await() }.getOrNull()
+            resolvedWorkOrderId = qSnap?.getString("linkedOsId")?.takeIf { it.isNotBlank() }
+            if (resolvedDate.isBlank()) resolvedDate = qSnap?.getString("scheduledDate").orEmpty().trim()
+            if (resolvedTime.isBlank()) resolvedTime = qSnap?.getString("scheduledTime").orEmpty().trim()
+        }
+
+        val slotLabel = if (resolvedDate.isNotBlank() && resolvedTime.isNotBlank()) "${resolvedDate}_${resolvedTime}" else ""
+        val builtKey = if (slotKey.isNotBlank()) slotKey else if (resolvedDate.isNotBlank() && resolvedTime.isNotBlank()) BrazilUtils.buildSlotKey(resolvedDate, resolvedTime) else ""
+        val keysToRemove = setOf(slotKey, builtKey, slotLabel).filter { it.isNotBlank() }.toSet()
+
+        // 2. Reset publicQuotes FIRST so MainViewModel auto-sync never sees (local=PENDING, public=APPROVED) and re-approves!
+        val pubSnap = runCatching {
+            publicQuotesCol().whereEqualTo("ownerUid", uid).get().await()
+        }.onFailure {
+            Log.w(TAG, "Falha ao buscar publicQuotes na liberação de horário: ${it.message}")
+        }.getOrNull()
+
+        pubSnap?.documents?.forEach { doc ->
+            val docQuoteId = doc.getString("quoteId")
+            val existingBooked = (doc.get("bookedSlots") as? List<*>)
+                ?.mapNotNull { it as? String }
+                .orEmpty()
+            val updatedBooked = existingBooked.filterNot { it in keysToRemove }
+
+            if (resolvedQuoteId != null && docQuoteId == resolvedQuoteId) {
+                runCatching {
+                    doc.reference.update(
+                        mapOf(
+                            "status" to QuoteStatus.PENDING.name,
+                            "scheduledDate" to "",
+                            "scheduledTime" to "",
+                            "advancePaymentPercent" to 0,
+                            "advancePaymentAmount" to 0.0,
+                            "advancePaymentMethod" to "",
+                            "advanceReceiptStatus" to "",
+                            "advanceReceiptName" to "",
+                            "advanceReceiptMime" to "",
+                            "completedAtMillis" to 0L,
+                            "paidAmount" to 0.0,
+                            "paymentStatus" to PaymentStatus.PENDING.name,
+                            "finalPaymentMethod" to "",
+                            "finalPaymentAmount" to 0.0,
+                            "finalReceiptStatus" to "",
+                            "finalReceiptName" to "",
+                            "finalReceiptMime" to "",
+                            "bookedSlots" to updatedBooked.take(200),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao resetar publicQuotes/${doc.id} para PENDING: ${it.message}")
+                }
+            } else if (updatedBooked != existingBooked) {
+                runCatching {
+                    doc.reference.update(
+                        mapOf(
+                            "bookedSlots" to updatedBooked.take(200),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao liberar slot em publicQuotes/${doc.id}: ${it.message}")
+                }
+            }
+        }
+
+        // 3. Reset the private quote back to PENDING and clear schedule / OS links
+        if (resolvedQuoteId != null) {
+            runCatching {
+                val qRef = quotesCol(uid).document(resolvedQuoteId)
+                val qSnap = qRef.get().await()
+                if (qSnap.exists()) {
+                    val hasScheduleOrLink = qSnap.getString("status") == QuoteStatus.APPROVED.name ||
+                        !qSnap.getString("linkedOsId").isNullOrBlank() ||
+                        !qSnap.getString("linkedOsNumber").isNullOrBlank() ||
+                        !qSnap.getString("scheduledDate").isNullOrBlank() ||
+                        !qSnap.getString("scheduledTime").isNullOrBlank()
+                    if (hasScheduleOrLink) {
+                        qRef.update(
+                            mapOf(
+                                "status" to QuoteStatus.PENDING.name,
+                                "linkedOsId" to "",
+                                "linkedOsNumber" to "",
+                                "scheduledDate" to "",
+                                "scheduledTime" to "",
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            )
+                        ).await()
+                    }
+                }
+            }.onFailure {
+                Log.w(TAG, "Falha ao resetar orçamento $resolvedQuoteId: ${it.message}")
+            }
+        }
+
+        // 4. Clean up unworked OS (SCHEDULED or IN_PROGRESS with zero photos, signature, or payment)
+        if (deleteUnworkedOs && resolvedWorkOrderId != null) {
+            runCatching {
+                val osRef = workOrdersCol(uid).document(resolvedWorkOrderId)
+                val osSnap = osRef.get().await()
+                if (osSnap.exists()) {
+                    val osStatus = osSnap.getString("status")
+                    val osPaid = osSnap.getDouble("paidAmount") ?: 0.0
+                    val osPayStatus = osSnap.getString("paymentStatus")
+                    val hasBefore = (osSnap.get("beforePhotoPaths") as? List<*>)?.isNotEmpty() == true
+                    val hasAfter = (osSnap.get("afterPhotoPaths") as? List<*>)?.isNotEmpty() == true
+                    val hasSig = !osSnap.getString("signaturePath").isNullOrBlank()
+                    val isUnworked = (osStatus == WorkOrderStatus.SCHEDULED.name || osStatus == WorkOrderStatus.IN_PROGRESS.name) &&
+                        osPaid <= 0.0 && osPayStatus == PaymentStatus.PENDING.name &&
+                        !hasBefore && !hasAfter && !hasSig
+                    if (isUnworked) {
+                        osRef.delete().await()
+                    }
+                }
+            }.onFailure {
+                Log.w(TAG, "Falha ao limpar OS $resolvedWorkOrderId: ${it.message}")
+            }
+        }
+
+        return resolvedQuoteId
+    }
+
+    suspend fun deleteAppointment(appointmentId: String): Result<String?> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/appointments/$appointmentId"
         return try {
             val uid = requireUserId()
             val ref = appointmentsCol(uid).document(appointmentId)
             path = ref.path
+
+            val snap = ref.get().await()
+            val slotKey = snap.getString("slotKey").orEmpty()
+            val scheduledDate = snap.getString("scheduledDate").orEmpty()
+            val scheduledTime = snap.getString("scheduledTime").orEmpty()
+            val quoteId = snap.getString("quoteId")
+            val workOrderId = snap.getString("workOrderId")
+
             ref.delete().await()
-            Result.success(Unit)
+
+            val resolvedQuoteId = releaseSlotAndResetLinks(
+                uid = uid,
+                slotKey = slotKey,
+                scheduledDate = scheduledDate,
+                scheduledTime = scheduledTime,
+                initialQuoteId = quoteId,
+                initialWorkOrderId = workOrderId,
+                deleteUnworkedOs = true,
+            )
+
+            Result.success(resolvedQuoteId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -304,6 +578,8 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("neighborhood", client.neighborhood.trim().take(100))
                 put("city", client.city.trim().take(100))
                 put("state", client.state.trim().uppercase().take(2))
+                put("email", client.email.trim().take(160))
+                put("photoPath", client.photoPath?.trim().orEmpty().take(500))
                 if (!client.notes.isNullOrBlank()) put("notes", client.notes.trim().take(1000))
                 put("updatedAt", FieldValue.serverTimestamp())
             }
@@ -375,6 +651,9 @@ class AppRepository(private val db: FirebaseFirestore) {
         quote: Quote,
         scheduleConfig: ScheduleConfig,
         bookedSlots: List<String>,
+        showMaterialPrices: Boolean = true,
+        showTravelFee: Boolean = true,
+        showLaborValue: Boolean = true,
     ): Result<Pair<String, String>> {
         var path = "publicQuotes"
         return try {
@@ -386,20 +665,26 @@ class AppRepository(private val db: FirebaseFirestore) {
             val pubRef = publicQuotesCol().document(token)
             path = pubRef.path
 
+            val publicMaterials = if (showMaterialPrices) {
+                quote.materials.take(2000)
+            } else {
+                com.example.util.WhatsAppHelper.formatMaterialsList(quote, showPrices = false).take(2000)
+            }
+
             val payload = mapOf(
                 "ownerUid" to uid,
                 "quoteId" to quote.id,
                 "quoteNumber" to quote.quoteNumber.coerceAtLeast(1L),
-                "businessName" to profile.businessName.ifBlank { profile.ownerName.ifBlank { "Autônomo Pro" } }.take(120),
+                "businessName" to profile.businessName.ifBlank { profile.ownerName.ifBlank { "Lidaly" } }.take(120),
                 "businessTrade" to profile.trade.take(80),
                 "businessPhone" to profile.phone.take(25),
                 "clientName" to quote.clientName.take(120),
                 "serviceType" to quote.serviceType.take(100),
                 "description" to quote.description.take(2000),
-                "materials" to quote.materials.take(2000),
-                "materialsTotal" to quote.materialsTotal.coerceAtLeast(0.0),
+                "materials" to publicMaterials,
+                "materialsTotal" to if (showMaterialPrices) quote.materialsTotal.coerceAtLeast(0.0) else 0.0,
                 "laborValue" to quote.laborValue.coerceAtLeast(0.0),
-                "travelFee" to quote.travelFee.coerceAtLeast(0.0),
+                "travelFee" to if (showTravelFee) quote.travelFee.coerceAtLeast(0.0) else 0.0,
                 "totalValue" to quote.totalValue.coerceAtLeast(0.0),
                 "executionTerm" to quote.executionTerm.take(100),
                 "warranty" to quote.warranty.take(100),
@@ -410,9 +695,14 @@ class AppRepository(private val db: FirebaseFirestore) {
                 "slotIntervalMinutes" to if (scheduleConfig.slotIntervalMinutes in listOf(30, 60, 90, 120)) scheduleConfig.slotIntervalMinutes else 60,
                 "bookedSlots" to bookedSlots.take(200),
                 "accessCodeHash" to accessCodeHash,
+                "showMaterialPrices" to showMaterialPrices,
+                "showTravelFee" to showTravelFee,
+                "showLaborValue" to true,
+                "businessPixKey" to profile.pixKey.trim().take(140),
+                "businessPixKeyType" to profile.pixKeyType.trim().take(30),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            pubRef.set(payload).await()
+            pubRef.set(payload, SetOptions.merge()).await()
 
             val needsPrivateUpdate = quote.publicToken != token || quote.accessCode != accessCode
             if (needsPrivateUpdate && quote.id.isNotBlank()) {
@@ -475,6 +765,9 @@ class AppRepository(private val db: FirebaseFirestore) {
         profile: UserProfile? = null,
         scheduleConfig: ScheduleConfig = ScheduleConfig(),
         bookedSlots: List<String> = emptyList(),
+        showMaterialPrices: Boolean = true,
+        showTravelFee: Boolean = true,
+        showLaborValue: Boolean = true,
     ): Result<String> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/quotes"
         return try {
@@ -558,7 +851,15 @@ class AppRepository(private val db: FirebaseFirestore) {
                     publicToken = token,
                     accessCode = accessCode,
                 )
-                syncPublicQuoteSnapshot(profile, savedQuote, scheduleConfig, bookedSlots)
+                syncPublicQuoteSnapshot(
+                    profile = profile,
+                    quote = savedQuote,
+                    scheduleConfig = scheduleConfig,
+                    bookedSlots = bookedSlots,
+                    showMaterialPrices = showMaterialPrices,
+                    showTravelFee = showTravelFee,
+                    showLaborValue = showLaborValue,
+                )
             }
             Result.success(ref.id)
         } catch (e: CancellationException) {
@@ -606,6 +907,13 @@ class AppRepository(private val db: FirebaseFirestore) {
         currentNextOsNumber: Long,
         scheduledDate: String = BrazilUtils.currentDateBr(),
         scheduledTime: String = "",
+        advancePaymentPercent: Int = 0,
+        advancePaymentAmount: Double = 0.0,
+        advancePaymentMethod: String = "",
+        advanceReceiptStatus: String = "",
+        paymentReceiptPath: String? = null,
+        paymentReceiptName: String? = null,
+        paymentReceiptMime: String? = null,
     ): Result<String> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/quotes/${quote.id}"
         return try {
@@ -623,6 +931,10 @@ class AppRepository(private val db: FirebaseFirestore) {
             val hasTime = cleanTime.isNotBlank()
             val slotKey = if (hasTime) BrazilUtils.buildSlotKey(cleanDate, cleanTime) else ""
             val apptRef = if (hasTime) appointmentsCol(uid).document(slotKey) else null
+            val safeAdvPercent = advancePaymentPercent.coerceIn(0, 100)
+            val safeAdvAmount = advancePaymentAmount.coerceIn(0.0, quote.totalValue.coerceAtLeast(0.0))
+            val safeAdvMethod = advancePaymentMethod.trim().take(30)
+            val safeAdvReceiptStatus = advanceReceiptStatus.trim().take(30)
 
             val osPayload = buildMap<String, Any> {
                 put("userId", uid)
@@ -641,6 +953,16 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("yearMonth", BrazilUtils.currentYearMonth())
                 put("status", WorkOrderStatus.SCHEDULED.name)
                 put("paymentStatus", PaymentStatus.PENDING.name)
+                if (safeAdvPercent > 0 && safeAdvAmount > 0.0) {
+                    put("advancePaymentPercent", safeAdvPercent)
+                    put("advancePaymentAmount", safeAdvAmount)
+                    if (safeAdvMethod.isNotBlank()) put("advancePaymentMethod", safeAdvMethod)
+                    if (safeAdvReceiptStatus.isNotBlank()) put("advanceReceiptStatus", safeAdvReceiptStatus)
+                }
+                if (!paymentReceiptPath.isNullOrBlank()) put("paymentReceiptPath", paymentReceiptPath.trim().take(500))
+                if (!paymentReceiptName.isNullOrBlank()) put("paymentReceiptName", paymentReceiptName.trim().take(160))
+                if (!paymentReceiptMime.isNullOrBlank()) put("paymentReceiptMime", paymentReceiptMime.trim().take(100))
+                put("serviceMode", WorkOrderServiceMode.PREVENTIVE.name)
                 put("beforePhotoPaths", emptyList<String>())
                 put("afterPhotoPaths", emptyList<String>())
                 put("createdAt", FieldValue.serverTimestamp())
@@ -701,12 +1023,22 @@ class AppRepository(private val db: FirebaseFirestore) {
                     publicQuotesCol().document(token).update(
                         buildMap<String, Any> {
                             put("status", QuoteStatus.APPROVED.name)
+                            put("workOrderStatus", WorkOrderStatus.SCHEDULED.name)
                             if (cleanDate.isNotBlank()) put("scheduledDate", cleanDate)
                             if (hasTime) put("scheduledTime", cleanTime)
                             put("updatedAt", FieldValue.serverTimestamp())
                         }
                     ).await()
                 }
+            }
+
+            if (cleanDate.isNotBlank() && hasTime) {
+                updateBookedSlotsOnPublicQuotes(
+                    uid = uid,
+                    removeEntries = emptySet(),
+                    addEntry = "${cleanDate}_${cleanTime}",
+                    excludeToken = quote.publicToken,
+                )
             }
 
             Result.success(osRef.id)
@@ -763,6 +1095,14 @@ class AppRepository(private val db: FirebaseFirestore) {
         signatureUnavailableReason: String?,
         finalNotes: String?,
         isAlreadyCompleted: Boolean,
+        existingWarrantyExpiresAt: String? = null,
+        existingCompletedDate: String? = null,
+        existingCompletedAtMillis: Long = 0L,
+        currentPaidAmount: Double = 0.0,
+        currentPaymentStatus: String = PaymentStatus.PENDING.name,
+        warrantyTerm: String = "",
+        publicToken: String? = null,
+        serviceMode: WorkOrderServiceMode = WorkOrderServiceMode.PREVENTIVE,
     ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/$workOrderId"
         return try {
@@ -776,6 +1116,37 @@ class AppRepository(private val db: FirebaseFirestore) {
             }
             val ref = workOrdersCol(uid).document(workOrderId)
             path = ref.path
+
+            val cleanExistingExpiry = existingWarrantyExpiresAt?.trim().orEmpty()
+            val cleanExistingCompleted = existingCompletedDate?.trim().orEmpty()
+            val effectiveCompletedDate = if (status == WorkOrderStatus.COMPLETED) {
+                if (cleanExistingExpiry.isNotBlank() && cleanExistingCompleted.isNotBlank()) {
+                    cleanExistingCompleted
+                } else {
+                    completedDate?.trim()?.takeIf { it.isNotBlank() } ?: BrazilUtils.currentDateBr()
+                }
+            } else {
+                completedDate?.trim().orEmpty()
+            }
+            val effectiveCompletedAtMillis = if (status == WorkOrderStatus.COMPLETED) {
+                if (existingCompletedAtMillis > 0L) existingCompletedAtMillis else System.currentTimeMillis()
+            } else {
+                0L
+            }
+            // NON-RENEWING WARRANTY: once computed on original completion, NEVER reset or extend warrantyExpiresAt
+            val effectiveWarrantyExpiresAt = if (status == WorkOrderStatus.COMPLETED) {
+                if (cleanExistingExpiry.isNotBlank()) {
+                    cleanExistingExpiry
+                } else {
+                    BrazilUtils.computeWarrantyCountdown(
+                        effectiveCompletedDate,
+                        warrantyTerm.ifBlank { "90 dias" },
+                    ).expiresDateBr
+                }
+            } else {
+                cleanExistingExpiry
+            }
+
             val payload = if (isAlreadyCompleted) {
                 buildMap<String, Any> {
                     put("afterPhotoPaths", afterPhotoPaths.take(6))
@@ -793,7 +1164,10 @@ class AppRepository(private val db: FirebaseFirestore) {
                 buildMap<String, Any> {
                     put("status", status.name)
                     put("scheduledDate", scheduledDate.trim().take(30))
-                    if (!completedDate.isNullOrBlank()) put("completedDate", completedDate.trim().take(30))
+                    if (effectiveCompletedDate.isNotBlank()) put("completedDate", effectiveCompletedDate.take(30))
+                    if (effectiveCompletedAtMillis > 0L) put("completedAtMillis", effectiveCompletedAtMillis)
+                    if (effectiveWarrantyExpiresAt.isNotBlank()) put("warrantyExpiresAt", effectiveWarrantyExpiresAt.take(30))
+                    put("serviceMode", serviceMode.name)
                     put("beforePhotoPaths", beforePhotoPaths.take(6))
                     put("afterPhotoPaths", afterPhotoPaths.take(6))
                     if (cleanSig.isNotEmpty()) {
@@ -803,9 +1177,568 @@ class AppRepository(private val db: FirebaseFirestore) {
                         put("signaturePath", "")
                         put("signatureUnavailableReason", cleanReason.take(500))
                     }
-                    if (!finalNotes.isNullOrBlank()) put("finalNotes", finalNotes.trim().take(2000))
+                    put("finalNotes", finalNotes?.trim().orEmpty().take(2000))
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
+            }
+            ref.update(payload).await()
+
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    val pubPayload = buildMap<String, Any> {
+                        put("workOrderStatus", status.name)
+                        if (effectiveCompletedDate.isNotBlank()) put("completedDate", effectiveCompletedDate.take(30))
+                        if (effectiveCompletedAtMillis > 0L) put("completedAtMillis", effectiveCompletedAtMillis)
+                        if (effectiveWarrantyExpiresAt.isNotBlank()) put("warrantyExpiresAt", effectiveWarrantyExpiresAt.take(30))
+                        if (status == WorkOrderStatus.COMPLETED) {
+                            put("paidAmount", currentPaidAmount.coerceAtLeast(0.0))
+                            put("paymentStatus", currentPaymentStatus.ifBlank { PaymentStatus.PENDING.name })
+                        }
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    publicQuotesCol().document(publicToken).update(pubPayload).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar status da OS em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Reopens a COMPLETED WorkOrder for warranty repair WITHOUT touching completedDate or warrantyExpiresAt. */
+    suspend fun reopenWorkOrderForWarranty(
+        os: WorkOrder,
+        publicToken: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            // Matches Firestore rule: COMPLETED -> ['SCHEDULED', 'IN_PROGRESS'] touching only ['status', 'updatedAt']
+            ref.update(
+                mapOf(
+                    "status" to WorkOrderStatus.IN_PROGRESS.name,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    val pubUpdate = buildMap<String, Any> {
+                        put("workOrderStatus", WorkOrderStatus.IN_PROGRESS.name)
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    publicQuotesCol().document(publicToken).update(pubUpdate).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Syncs a client-side reschedule from publicQuotes/{token} to the linked WorkOrder and Agenda appointments. */
+    suspend fun syncClientReschedule(
+        quote: Quote,
+        os: WorkOrder,
+        newDate: String,
+        newTime: String,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            val cleanNewDate = newDate.trim()
+            val cleanNewTime = newTime.trim()
+            require(cleanNewDate.isNotBlank() && cleanNewTime.isNotBlank()) { "Data ou horário inválido." }
+
+            val oldDate = os.scheduledDate.trim()
+            val oldTime = os.scheduledTime.orEmpty().trim()
+            val newSlotKey = BrazilUtils.buildSlotKey(cleanNewDate, cleanNewTime)
+            val newApptRef = appointmentsCol(uid).document(newSlotKey)
+
+            val existingNew = newApptRef.get().await()
+            if (existingNew.exists() &&
+                existingNew.getString("status") != AppointmentStatus.CANCELLED.name &&
+                existingNew.getString("workOrderId") != os.id
+            ) {
+                throw IllegalStateException("O novo horário $cleanNewDate às $cleanNewTime já está ocupado.")
+            }
+
+            // Delete old appointment(s) linked to this OS
+            val oldAppts = runCatching {
+                appointmentsCol(uid).whereEqualTo("workOrderId", os.id).get().await()
+            }.getOrNull()
+            val removedSlotLabels = mutableSetOf<String>()
+            if (oldDate.isNotBlank() && oldTime.isNotBlank()) {
+                removedSlotLabels.add("${oldDate}_${oldTime}")
+            }
+            oldAppts?.documents?.forEach { doc ->
+                val d = doc.getString("scheduledDate").orEmpty()
+                val t = doc.getString("scheduledTime").orEmpty()
+                if (d.isNotBlank() && t.isNotBlank()) removedSlotLabels.add("${d}_${t}")
+                if (doc.id != newSlotKey) {
+                    runCatching { doc.reference.delete().await() }
+                }
+            }
+
+            // Book new slot
+            newApptRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "slotKey" to newSlotKey,
+                    "clientId" to os.clientId,
+                    "clientName" to os.clientName,
+                    "clientPhone" to os.clientPhone,
+                    "clientAddress" to os.clientAddress,
+                    "serviceType" to os.serviceType,
+                    "scheduledDate" to cleanNewDate,
+                    "scheduledTime" to cleanNewTime,
+                    "quoteId" to quote.id,
+                    "workOrderId" to os.id,
+                    "osNumber" to os.osNumber,
+                    "status" to AppointmentStatus.SCHEDULED.name,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            // Update WorkOrder date & time
+            workOrdersCol(uid).document(os.id).update(
+                mapOf(
+                    "scheduledDate" to cleanNewDate,
+                    "scheduledTime" to cleanNewTime,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            // Update bookedSlots across all publicQuotes owned by uid
+            updateBookedSlotsOnPublicQuotes(
+                uid = uid,
+                removeEntries = removedSlotLabels,
+                addEntry = "${cleanNewDate}_${cleanNewTime}",
+                excludeToken = null,
+            )
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Releases the current OS schedule slot, resets OS status to SCHEDULED with empty date/time
+     * (clearing overdue alerts while keeping the OS open), and unlocks rescheduling on the
+     * existing public quote link while preserving its token and 5-digit PIN.
+     */
+    suspend fun releaseOsForClientReschedule(
+        os: WorkOrder,
+        linkedQuote: Quote?,
+        profile: UserProfile,
+        scheduleConfig: ScheduleConfig,
+        bookedSlots: List<String>,
+    ): Result<Pair<String, String>?> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum != WorkOrderStatus.COMPLETED && os.statusEnum != WorkOrderStatus.CANCELLED) {
+                "Não é possível liberar reagendamento de uma OS concluída ou cancelada."
+            }
+
+            // 1. Delete appointment(s) linked to this OS and collect slot keys to free
+            val removedSlotLabels = mutableSetOf<String>()
+            val oldDate = os.scheduledDate.trim()
+            val oldTime = os.scheduledTime.orEmpty().trim()
+            if (oldDate.isNotBlank() && oldTime.isNotBlank()) {
+                removedSlotLabels.add("${oldDate}_${oldTime}")
+                val fallbackSlotKey = BrazilUtils.buildSlotKey(oldDate, oldTime)
+                runCatching {
+                    val slotDoc = appointmentsCol(uid).document(fallbackSlotKey).get().await()
+                    if (slotDoc.exists() && slotDoc.getString("workOrderId") == os.id) {
+                        slotDoc.reference.delete().await()
+                    }
+                }
+            }
+            val linkedAppts = runCatching {
+                appointmentsCol(uid).whereEqualTo("workOrderId", os.id).get().await()
+            }.getOrNull()
+            linkedAppts?.documents?.forEach { doc ->
+                val d = doc.getString("scheduledDate").orEmpty().trim()
+                val t = doc.getString("scheduledTime").orEmpty().trim()
+                if (d.isNotBlank() && t.isNotBlank()) removedSlotLabels.add("${d}_${t}")
+                runCatching { doc.reference.delete().await() }
+            }
+
+            // 2. Reset WorkOrder schedule while keeping it in SCHEDULED (pending client new slot)
+            workOrdersCol(uid).document(os.id).update(
+                mapOf(
+                    "status" to WorkOrderStatus.SCHEDULED.name,
+                    "scheduledDate" to "",
+                    "scheduledTime" to "",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            // 3. Free the slot in bookedSlots across all publicQuotes
+            val cleanedBookedSlots = bookedSlots.filterNot { it in removedSlotLabels }
+            if (removedSlotLabels.isNotEmpty()) {
+                updateBookedSlotsOnPublicQuotes(
+                    uid = uid,
+                    removeEntries = removedSlotLabels,
+                    addEntry = "",
+                    excludeToken = null,
+                )
+            }
+
+            // 4. Preserve existing public link & 5-digit PIN and unlock rescheduling on it
+            var tokenAndPin: Pair<String, String>? = null
+            if (linkedQuote != null) {
+                val existingToken = linkedQuote.publicToken?.takeIf { it.isNotBlank() }
+                val existingPin = linkedQuote.accessCode?.takeIf { it.matches(Regex("^\\d{5}$")) }
+                val (token, pin) = if (existingToken != null && existingPin != null) {
+                    val pubDoc = runCatching { publicQuotesCol().document(existingToken).get().await() }.getOrNull()
+                    if (pubDoc == null || !pubDoc.exists()) {
+                        syncPublicQuoteSnapshot(
+                            profile = profile,
+                            quote = linkedQuote,
+                            scheduleConfig = scheduleConfig,
+                            bookedSlots = cleanedBookedSlots,
+                        ).getOrThrow()
+                    } else {
+                        existingToken to existingPin
+                    }
+                } else {
+                    syncPublicQuoteSnapshot(
+                        profile = profile,
+                        quote = linkedQuote,
+                        scheduleConfig = scheduleConfig,
+                        bookedSlots = cleanedBookedSlots,
+                    ).getOrThrow()
+                }
+                path = "publicQuotes/$token"
+                publicQuotesCol().document(token).update(
+                    mapOf(
+                        "workOrderStatus" to WorkOrderStatus.SCHEDULED.name,
+                        "scheduledDate" to "",
+                        "scheduledTime" to "",
+                        "rescheduleUnlocked" to true,
+                        "bookedSlots" to cleanedBookedSlots.take(200),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+                tokenAndPin = token to pin
+            }
+
+            Result.success(tokenAndPin)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Backfills workOrderStatus, completedDate, and warrantyExpiresAt onto an existing publicQuote snapshot. */
+    suspend fun syncPublicWorkOrderState(
+        publicToken: String,
+        os: WorkOrder,
+        warrantyTerm: String,
+    ): Result<Unit> {
+        val path = "publicQuotes/$publicToken"
+        return try {
+            val issuedDate = os.completedDate?.takeIf { it.isNotBlank() } ?: os.scheduledDate
+            val effectiveExpiry = when {
+                !os.warrantyExpiresAt.isNullOrBlank() -> os.warrantyExpiresAt.trim()
+                os.statusEnum == WorkOrderStatus.COMPLETED && issuedDate.isNotBlank() ->
+                    BrazilUtils.computeWarrantyCountdown(issuedDate, warrantyTerm.ifBlank { "90 dias" }).expiresDateBr
+                else -> ""
+            }
+            val payload = buildMap<String, Any> {
+                put("workOrderStatus", os.status)
+                if (os.statusEnum == WorkOrderStatus.COMPLETED && issuedDate.isNotBlank()) {
+                    put("completedDate", issuedDate.take(30))
+                }
+                if (os.completedAtMillis > 0L) {
+                    put("completedAtMillis", os.completedAtMillis)
+                }
+                if (effectiveExpiry.isNotBlank()) {
+                    put("warrantyExpiresAt", effectiveExpiry.take(30))
+                }
+                put("paidAmount", os.effectivePaidAmount.coerceAtLeast(0.0))
+                put("paymentStatus", os.paymentStatus.ifBlank { PaymentStatus.PENDING.name })
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            publicQuotesCol().document(publicToken).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Loads up to 4 base64 JPEG data URLs submitted by the client for a warranty claim. */
+    suspend fun fetchWarrantyClaimPhotos(token: String): Result<List<String>> {
+        val path = "publicQuotes/$token/warrantyPhotos"
+        return try {
+            val snap = publicQuotesCol()
+                .document(token)
+                .collection("warrantyPhotos")
+                .get()
+                .await()
+            val urls = snap.documents
+                .sortedBy { it.id.toIntOrNull() ?: 99 }
+                .mapNotNull { it.getString("dataUrl")?.takeIf { u -> u.startsWith("data:image/") } }
+            Result.success(urls)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Updates the status of a client warranty claim (IN_PROGRESS or RESOLVED). */
+    suspend fun updateWarrantyClaimStatus(token: String, status: String): Result<Unit> {
+        val path = "publicQuotes/$token"
+        return try {
+            publicQuotesCol().document(token).update(
+                mapOf(
+                    "warrantyClaimStatus" to status.trim(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun registerWorkOrderPayment(
+        os: WorkOrder,
+        amountPaidNow: Double,
+        paymentDate: String,
+        publicToken: String? = null,
+    ): Result<PaymentStatus> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum == WorkOrderStatus.COMPLETED) {
+                "O pagamento só pode ser registrado após a conclusão da OS."
+            }
+            require(os.paymentEnum != PaymentStatus.RECEIVED) {
+                "Esta OS já está quitada e não pode ser alterada."
+            }
+            require(amountPaidNow > 0.0) {
+                "Informe um valor pago maior que zero."
+            }
+            val total = os.closedValue.coerceAtLeast(0.0)
+            val newPaid = (os.effectivePaidAmount + amountPaidNow).coerceAtMost(total)
+            val newStatus = if (total - newPaid <= 0.01) PaymentStatus.RECEIVED else PaymentStatus.PARTIAL
+            val finalPaid = if (newStatus == PaymentStatus.RECEIVED) total else newPaid
+
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            val markFinalConfirmed = newStatus == PaymentStatus.RECEIVED &&
+                (os.finalPaymentAmount > 0.0 || os.finalReceiptStatus.isNotBlank())
+            val payload = buildMap<String, Any> {
+                put("paymentStatus", newStatus.name)
+                put("paidAmount", finalPaid)
+                put("paymentDate", paymentDate.trim().take(30))
+                if (markFinalConfirmed) put("finalReceiptStatus", AdvanceReceiptStatus.CONFIRMED.name)
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            ref.update(payload).await()
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    val pubUpdate = buildMap<String, Any> {
+                        put("paidAmount", finalPaid)
+                        put("paymentStatus", newStatus.name)
+                        if (markFinalConfirmed) put("finalReceiptStatus", AdvanceReceiptStatus.CONFIRMED.name)
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    publicQuotesCol().document(publicToken).update(pubUpdate).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar pagamento em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+            Result.success(newStatus)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    data class AdvanceReceiptData(
+        val dataUrl: String,
+        val fileName: String,
+        val mimeType: String,
+    )
+
+    /** Loads the client-uploaded receipt (advance "receipt" or remaining balance "final_receipt") from publicQuotes/{token}/advanceReceipts/{receiptId}. */
+    suspend fun fetchAdvanceReceipt(token: String, receiptId: String = "receipt"): Result<AdvanceReceiptData?> {
+        val path = "publicQuotes/$token/advanceReceipts/$receiptId"
+        return try {
+            val snap = publicQuotesCol()
+                .document(token)
+                .collection("advanceReceipts")
+                .document(receiptId)
+                .get()
+                .await()
+            if (!snap.exists()) return Result.success(null)
+            val dataUrl = snap.getString("dataUrl").orEmpty()
+            if (!dataUrl.startsWith("data:")) return Result.success(null)
+            val fileName = snap.getString("fileName").orEmpty().ifBlank { "comprovante" }
+            val mimeType = snap.getString("mimeType").orEmpty()
+            Result.success(AdvanceReceiptData(dataUrl = dataUrl, fileName = fileName, mimeType = mimeType))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun confirmWorkOrderAdvancePayment(
+        os: WorkOrder,
+        publicToken: String?,
+        paymentDate: String = BrazilUtils.currentDateBr(),
+    ): Result<PaymentStatus> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum != WorkOrderStatus.CANCELLED) {
+                "Não é possível confirmar sinal em uma OS cancelada."
+            }
+            require(os.advancePaymentAmount > 0.0) {
+                "Esta OS não possui adiantamento informado."
+            }
+            require(os.advanceReceiptEnum != AdvanceReceiptStatus.CONFIRMED) {
+                "Este sinal já foi conferido e confirmado."
+            }
+            val total = os.closedValue.coerceAtLeast(0.0)
+            val targetPaid = if (os.effectivePaidAmount <= 0.01) {
+                os.advancePaymentAmount
+            } else {
+                os.effectivePaidAmount + os.advancePaymentAmount
+            }.coerceAtMost(total)
+            val newStatus = if (total - targetPaid <= 0.01) PaymentStatus.RECEIVED else PaymentStatus.PARTIAL
+            val finalPaid = if (newStatus == PaymentStatus.RECEIVED) total else targetPaid
+
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "paymentStatus" to newStatus.name,
+                    "paidAmount" to finalPaid,
+                    "paymentDate" to paymentDate.trim().take(30),
+                    "advanceReceiptStatus" to AdvanceReceiptStatus.CONFIRMED.name,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    publicQuotesCol().document(publicToken).update(
+                        mapOf(
+                            "paidAmount" to finalPaid,
+                            "paymentStatus" to newStatus.name,
+                            "advanceReceiptStatus" to AdvanceReceiptStatus.CONFIRMED.name,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar confirmação do sinal em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+            Result.success(newStatus)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectWorkOrderAdvanceReceipt(
+        os: WorkOrder,
+        publicToken: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum != WorkOrderStatus.CANCELLED) {
+                "Não é possível recusar comprovante em uma OS cancelada."
+            }
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "advanceReceiptStatus" to AdvanceReceiptStatus.REJECTED.name,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    publicQuotesCol().document(publicToken).update(
+                        mapOf(
+                            "advanceReceiptStatus" to AdvanceReceiptStatus.REJECTED.name,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar recusa do comprovante em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun attachSyncedAdvanceReceipt(
+        workOrderId: String,
+        receiptPath: String,
+        receiptName: String,
+        receiptMime: String,
+        preserveStatus: AdvanceReceiptStatus? = null,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/$workOrderId"
+        return try {
+            val uid = requireUserId()
+            val ref = workOrdersCol(uid).document(workOrderId)
+            path = ref.path
+            val payload = buildMap<String, Any> {
+                if (preserveStatus != null) {
+                    put("advanceReceiptStatus", preserveStatus.name)
+                } else {
+                    put("advanceReceiptStatus", AdvanceReceiptStatus.PENDING_REVIEW.name)
+                }
+                put("paymentReceiptPath", receiptPath.trim().take(500))
+                put("paymentReceiptName", receiptName.trim().take(160))
+                put("paymentReceiptMime", receiptMime.trim().take(100))
+                put("updatedAt", FieldValue.serverTimestamp())
             }
             ref.update(payload).await()
             Result.success(Unit)
@@ -817,25 +1750,156 @@ class AppRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun updateWorkOrderPayment(
+    suspend fun confirmWorkOrderFinalPayment(
+        os: WorkOrder,
+        publicToken: String?,
+        paymentDate: String = BrazilUtils.currentDateBr(),
+    ): Result<PaymentStatus> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum == WorkOrderStatus.COMPLETED) {
+                "A OS precisa estar concluída para confirmar o pagamento restante."
+            }
+            require(os.paymentEnum != PaymentStatus.RECEIVED) {
+                "Esta OS já está quitada."
+            }
+            val total = os.closedValue.coerceAtLeast(0.0)
+            val amount = if (os.finalPaymentAmount > 0.0) os.finalPaymentAmount else (total - os.effectivePaidAmount).coerceAtLeast(0.0)
+            require(amount > 0.0) {
+                "Não há saldo restante pendente para confirmar."
+            }
+            val newPaid = (os.effectivePaidAmount + amount).coerceAtMost(total)
+            val newStatus = if (total - newPaid <= 0.01) PaymentStatus.RECEIVED else PaymentStatus.PARTIAL
+            val finalPaid = if (newStatus == PaymentStatus.RECEIVED) total else newPaid
+
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "paymentStatus" to newStatus.name,
+                    "paidAmount" to finalPaid,
+                    "paymentDate" to paymentDate.trim().take(30),
+                    "finalReceiptStatus" to AdvanceReceiptStatus.CONFIRMED.name,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    publicQuotesCol().document(publicToken).update(
+                        mapOf(
+                            "paidAmount" to finalPaid,
+                            "paymentStatus" to newStatus.name,
+                            "finalReceiptStatus" to AdvanceReceiptStatus.CONFIRMED.name,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar confirmação do restante em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+            Result.success(newStatus)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectWorkOrderFinalReceipt(
+        os: WorkOrder,
+        publicToken: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/${os.id}"
+        return try {
+            val uid = requireUserId()
+            require(os.statusEnum != WorkOrderStatus.CANCELLED) {
+                "Não é possível recusar comprovante em uma OS cancelada."
+            }
+            val ref = workOrdersCol(uid).document(os.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "finalReceiptStatus" to AdvanceReceiptStatus.REJECTED.name,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+
+            if (!publicToken.isNullOrBlank()) {
+                runCatching {
+                    publicQuotesCol().document(publicToken).update(
+                        mapOf(
+                            "finalReceiptStatus" to AdvanceReceiptStatus.REJECTED.name,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
+                }.onFailure {
+                    Log.w(TAG, "Falha ao espelhar recusa do restante em publicQuotes/$publicToken: ${it.message}")
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun attachSyncedFinalPayment(
         workOrderId: String,
-        paymentStatus: PaymentStatus,
-        paymentDate: String?,
+        finalPaymentMethod: String,
+        finalPaymentAmount: Double,
+        finalReceiptStatus: String,
+        finalReceiptPath: String? = null,
+        finalReceiptName: String? = null,
+        finalReceiptMime: String? = null,
     ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/$workOrderId"
         return try {
             val uid = requireUserId()
-            require(paymentStatus == PaymentStatus.RECEIVED) {
-                "Após marcado como recebido, o pagamento não pode voltar para pendente."
-            }
             val ref = workOrdersCol(uid).document(workOrderId)
             path = ref.path
             val payload = buildMap<String, Any> {
-                put("paymentStatus", PaymentStatus.RECEIVED.name)
-                if (!paymentDate.isNullOrBlank()) put("paymentDate", paymentDate.trim().take(30))
+                put("finalPaymentMethod", finalPaymentMethod.trim().take(30))
+                put("finalPaymentAmount", finalPaymentAmount.coerceAtLeast(0.0))
+                put("finalReceiptStatus", finalReceiptStatus.trim().take(30))
+                if (finalReceiptPath != null) put("finalReceiptPath", finalReceiptPath.trim().take(500))
+                if (finalReceiptName != null) put("finalReceiptName", finalReceiptName.trim().take(160))
+                if (finalReceiptMime != null) put("finalReceiptMime", finalReceiptMime.trim().take(100))
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             ref.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateWorkOrderReceipt(
+        workOrderId: String,
+        receiptPath: String?,
+        receiptName: String?,
+        receiptMime: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/$workOrderId"
+        return try {
+            val uid = requireUserId()
+            val ref = workOrdersCol(uid).document(workOrderId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "paymentReceiptPath" to receiptPath?.trim().orEmpty().take(500),
+                    "paymentReceiptName" to receiptName?.trim().orEmpty().take(160),
+                    "paymentReceiptMime" to receiptMime?.trim().orEmpty().take(100),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -850,6 +1914,126 @@ class AppRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             val ref = workOrdersCol(uid).document(workOrderId)
+            path = ref.path
+            val osSnap = ref.get().await()
+            val quoteId = osSnap.getString("quoteId")
+            val scheduledDate = osSnap.getString("scheduledDate").orEmpty()
+            val scheduledTime = osSnap.getString("scheduledTime").orEmpty()
+
+            // Remove any linked appointment(s) in Agendamento
+            val apptsByOs = runCatching {
+                appointmentsCol(uid).whereEqualTo("workOrderId", workOrderId).get().await()
+            }.getOrNull()
+            var slotKey = ""
+            apptsByOs?.documents?.forEach { doc ->
+                if (slotKey.isBlank()) slotKey = doc.getString("slotKey").orEmpty()
+                runCatching { doc.reference.delete().await() }
+            }
+
+            ref.delete().await()
+
+            releaseSlotAndResetLinks(
+                uid = uid,
+                slotKey = slotKey,
+                scheduledDate = scheduledDate,
+                scheduledTime = scheduledTime,
+                initialQuoteId = quoteId,
+                initialWorkOrderId = workOrderId,
+                deleteUnworkedOs = false,
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateWorkOrderMaintenanceDate(
+        workOrderId: String,
+        nextMaintenanceDate: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/workOrders/$workOrderId"
+        return try {
+            val uid = requireUserId()
+            val ref = workOrdersCol(uid).document(workOrderId)
+            path = ref.path
+            val clean = nextMaintenanceDate?.trim().orEmpty().take(30)
+            ref.update(
+                mapOf(
+                    "nextMaintenanceDate" to clean,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- EXPENSES ----
+
+    fun observeExpenses(userId: String): Flow<List<Expense>> = flow {
+        val path = "users/$userId/expenses"
+        emitAll(
+            expensesCol(userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(Expense::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(OperationType.LIST, path, userId)
+        )
+    }
+
+    suspend fun saveExpense(expense: Expense): Result<String> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/expenses"
+        return try {
+            val uid = requireUserId()
+            val isNew = expense.id.isBlank()
+            val ref = if (isNew) expensesCol(uid).document() else expensesCol(uid).document(expense.id)
+            path = ref.path
+            val cleanDate = expense.dateBr.trim().ifBlank { BrazilUtils.currentDateBr() }.take(30)
+            val cal = BrazilUtils.parseDateBr(cleanDate)
+            val ym = if (cal != null) {
+                String.format(
+                    java.util.Locale.US,
+                    "%04d-%02d",
+                    cal.get(java.util.Calendar.YEAR),
+                    cal.get(java.util.Calendar.MONTH) + 1,
+                )
+            } else expense.yearMonth.ifBlank { BrazilUtils.currentYearMonth() }
+            val base = mapOf(
+                "description" to expense.description.trim().take(160),
+                "amount" to expense.amount.coerceAtLeast(0.01),
+                "category" to expense.categoryEnum.name,
+                "dateBr" to cleanDate,
+                "yearMonth" to ym,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (isNew) {
+                ref.set(base + mapOf("userId" to uid, "createdAt" to FieldValue.serverTimestamp())).await()
+            } else {
+                ref.update(base).await()
+            }
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (expense.id.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteExpense(expenseId: String): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/expenses/$expenseId"
+        return try {
+            val uid = requireUserId()
+            val ref = expensesCol(uid).document(expenseId)
             path = ref.path
             ref.delete().await()
             Result.success(Unit)
@@ -951,6 +2135,13 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("scheduledTime", visit.scheduledTime.trim().take(15))
                 put("visitFee", visit.visitFee.coerceAtLeast(0.0))
                 if (!visit.notes.isNullOrBlank()) put("notes", visit.notes.trim().take(2000))
+                if (isNew) {
+                    if (!visit.findings.isNullOrBlank()) put("findings", visit.findings.trim().take(2000))
+                    if (!visit.actionsTaken.isNullOrBlank()) put("actionsTaken", visit.actionsTaken.trim().take(2000))
+                } else {
+                    put("findings", visit.findings?.trim()?.take(2000).orEmpty())
+                    put("actionsTaken", visit.actionsTaken?.trim()?.take(2000).orEmpty())
+                }
                 put("status", if (isNew) TechVisitStatus.SCHEDULED.name else visit.statusEnum.name)
                 put("updatedAt", FieldValue.serverTimestamp())
             }
@@ -982,5 +2173,9 @@ class AppRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
+    }
+
+    companion object {
+        private const val TAG = "AppRepository"
     }
 }

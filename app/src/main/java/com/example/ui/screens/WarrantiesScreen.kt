@@ -54,10 +54,18 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfiniteScrollEffect
 import com.example.ui.components.PaginationFooter
 import com.example.ui.components.SearchFilterBar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
+import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusAmberBg
 import com.example.ui.theme.StatusGreen
 import com.example.ui.theme.StatusGreenBg
+import com.example.ui.theme.StatusRed
+import com.example.ui.theme.StatusRedBg
 import com.example.ui.theme.WhatsAppGreen
 import com.example.util.BrazilUtils
 import com.example.util.PdfGenerator
@@ -213,6 +221,44 @@ fun WarrantiesScreen(
                     ?.takeIf { it.isNotBlank() }
                     ?: defaultWarranty.ifBlank { "90 dias" }
                 val issuedDate = os.completedDate?.takeIf { it.isNotBlank() } ?: os.scheduledDate
+                val countdown = remember(issuedDate, warrantyTerm, os.warrantyExpiresAt) {
+                    val base = BrazilUtils.computeWarrantyCountdown(issuedDate, warrantyTerm)
+                    val lockedExpiry = os.warrantyExpiresAt?.trim().orEmpty()
+                    if (lockedExpiry.isNotBlank()) {
+                        base.copy(
+                            remainingDays = BrazilUtils.computeRemainingDaysUntil(lockedExpiry),
+                            expiresDateBr = lockedExpiry,
+                        )
+                    } else {
+                        base
+                    }
+                }
+                val isDarkSurface = MaterialTheme.colorScheme.surface.red < 0.25f
+                val badgeFg: Color
+                val badgeBg: Color
+                val countdownLabel: String
+                when {
+                    countdown.remainingDays >= 30 -> {
+                        badgeFg = if (isDarkSurface) Color(0xFF34D399) else StatusGreen
+                        badgeBg = if (isDarkSurface) Color(0xFF064E3B) else StatusGreenBg
+                        countdownLabel = "${countdown.remainingDays} dias restantes"
+                    }
+                    countdown.remainingDays in 1..29 -> {
+                        badgeFg = if (isDarkSurface) Color(0xFFFBBF24) else StatusAmber
+                        badgeBg = if (isDarkSurface) Color(0xFF78350F) else StatusAmberBg
+                        countdownLabel = if (countdown.remainingDays == 1) {
+                            "1 dia restante"
+                        } else {
+                            "${countdown.remainingDays} dias restantes"
+                        }
+                    }
+                    else -> {
+                        badgeFg = if (isDarkSurface) Color(0xFFF87171) else StatusRed
+                        badgeBg = if (isDarkSurface) Color(0xFF450A0A) else StatusRedBg
+                        countdownLabel = "Garantia vencida (0 dias)"
+                    }
+                }
+                val progressFraction = (countdown.remainingDays.toFloat() / countdown.totalDays.toFloat()).coerceIn(0f, 1f)
 
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -234,11 +280,11 @@ fun WarrantiesScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            Surface(color = StatusGreenBg, shape = RoundedCornerShape(999.dp)) {
+                            Surface(color = badgeBg, shape = RoundedCornerShape(999.dp)) {
                                 Text(
-                                    text = "Garantia: $warrantyTerm",
+                                    text = countdownLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = StatusGreen,
+                                    color = badgeFg,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
@@ -257,24 +303,53 @@ fun WarrantiesScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.height(8.dp))
+                        // Visual countdown bar
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(badgeBg),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(if (countdown.remainingDays == 0) 1f else progressFraction)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(badgeFg),
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.CalendarToday,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.CalendarToday,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "Emitido: $issuedDate • Prazo: $warrantyTerm",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 Text(
-                                    text = "Emitido em $issuedDate",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = if (countdown.remainingDays == 0) {
+                                        "Expirou em ${countdown.expiresDateBr}"
+                                    } else {
+                                        "Válida até ${countdown.expiresDateBr}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeFg,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                             Text(
@@ -313,7 +388,7 @@ fun WarrantiesScreen(
                             }
                             Button(
                                 onClick = {
-                                    val sender = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Autônomo Pro" } }
+                                    val sender = profile.businessName.ifBlank { profile.ownerName.ifBlank { "Lidaly" } }
                                     val msg = buildString {
                                         appendLine("Olá, ${os.clientName}!")
                                         appendLine()
@@ -326,7 +401,10 @@ fun WarrantiesScreen(
                                     }
                                     WhatsAppHelper.sendMessage(context, os.clientPhone, msg)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = WhatsAppGreen,
+                                    contentColor = Color.White,
+                                ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)

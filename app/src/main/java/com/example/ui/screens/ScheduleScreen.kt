@@ -65,8 +65,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,15 +81,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.AppPreferences
 import com.example.data.Appointment
 import com.example.data.AppointmentStatus
 import com.example.data.Client
 import com.example.data.ScheduleConfig
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ProtectedDeleteDialog
 import com.example.ui.components.appTextFieldColors
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
@@ -104,6 +110,7 @@ fun ScheduleScreen(
     appointments: List<Appointment>,
     clients: List<Client>,
     isBusy: Boolean,
+    deletePassword: String = AppPreferences.DEFAULT_DELETE_PASSWORD,
     onSaveConfig: (ScheduleConfig, () -> Unit) -> Unit,
     onSaveAppointment: (Appointment, () -> Unit) -> Unit,
     onDeleteAppointment: (String) -> Unit,
@@ -115,6 +122,14 @@ fun ScheduleScreen(
     var showNewAppointmentForm by remember { mutableStateOf(false) }
     var preselectedTime by remember { mutableStateOf<String?>(null) }
     var deleteCandidate by remember { mutableStateOf<Appointment?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
 
     val activeAppointments = remember(appointments) {
         appointments.filter { it.statusEnum != AppointmentStatus.CANCELLED }
@@ -129,6 +144,11 @@ fun ScheduleScreen(
     val selectedCal = remember(selectedDate) { BrazilUtils.parseDateBr(selectedDate) }
     val isWorkDay = selectedCal != null && scheduleConfig.workDays.contains(selectedCal.get(Calendar.DAY_OF_WEEK))
     val daySlots = remember(scheduleConfig) { scheduleConfig.generateSlots() }
+    val visibleDaySlots = remember(daySlots, dayAppointments, selectedDate, nowMillis) {
+        daySlots.filter { slot ->
+            dayAppointments[slot] != null || !BrazilUtils.isDateTimeInPast(selectedDate, slot)
+        }
+    }
 
     val workDaysSummary = remember(scheduleConfig.workDays) {
         val ordered = listOf(
@@ -166,7 +186,7 @@ fun ScheduleScreen(
                                 text = "Horário de atendimento",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = NavyPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
                                 text = String.format(
@@ -208,6 +228,7 @@ fun ScheduleScreen(
                     workDays = scheduleConfig.workDays,
                     markedDatesBr = markedDates,
                     allowNonWorkDays = true,
+                    blockPastDates = true,
                     onSelectDate = { selectedDate = it },
                 )
             }
@@ -278,62 +299,100 @@ fun ScheduleScreen(
                     }
                 }
             } else {
-                items(daySlots, key = { it }) { slot ->
-                    val appt = dayAppointments[slot]
-                    if (appt != null) {
-                        BookedSlotCard(
-                            appointment = appt,
-                            onOpenWorkOrder = onOpenWorkOrder,
-                            onDelete = { deleteCandidate = appt },
-                        )
-                    } else {
+                if (visibleDaySlots.isEmpty()) {
+                    item {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            onClick = {
-                                preselectedTime = slot
-                                showNewAppointmentForm = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("free_slot_$slot"),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                modifier = Modifier.padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = EmeraldSecondary,
-                                        modifier = Modifier.size(20.dp),
+                                Icon(
+                                    Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Sem horários disponíveis hoje",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        text = slot,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NavyPrimary,
+                                        text = "Os horários deste dia já passaram. Escolha outro dia no calendário acima.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(999.dp),
+                            }
+                        }
+                    }
+                } else {
+                    items(visibleDaySlots, key = { it }) { slot ->
+                        val appt = dayAppointments[slot]
+                        if (appt != null) {
+                            BookedSlotCard(
+                                appointment = appt,
+                                onOpenWorkOrder = onOpenWorkOrder,
+                                onDelete = { deleteCandidate = appt },
+                            )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                onClick = {
+                                    if (!BrazilUtils.isDateTimeInPast(selectedDate, slot)) {
+                                        preselectedTime = slot
+                                        showNewAppointmentForm = true
+                                    } else {
+                                        nowMillis = System.currentTimeMillis()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("free_slot_$slot"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = "Livre • Agendar",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldSecondary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = EmeraldSecondary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = slot,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text(
+                                            text = "Livre • Agendar",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -344,7 +403,19 @@ fun ScheduleScreen(
 
         ExtendedFloatingActionButton(
             onClick = {
-                preselectedTime = daySlots.firstOrNull { !dayAppointments.containsKey(it) }
+                val safeDate = if (BrazilUtils.isDateBeforeToday(selectedDate)) {
+                    BrazilUtils.currentDateBr()
+                } else {
+                    selectedDate
+                }
+                val bookedOnSafeDate = activeAppointments
+                    .filter { it.scheduledDate == safeDate }
+                    .map { it.scheduledTime }
+                    .toSet()
+                preselectedTime = daySlots.firstOrNull {
+                    !bookedOnSafeDate.contains(it) && !BrazilUtils.isDateTimeInPast(safeDate, it)
+                }
+                selectedDate = safeDate
                 showNewAppointmentForm = true
             },
             icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
@@ -392,20 +463,15 @@ fun ScheduleScreen(
     }
 
     deleteCandidate?.let { appt ->
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Remover agendamento?") },
-            text = { Text("Liberar o horário ${appt.scheduledDate} às ${appt.scheduledTime} (${appt.clientName})?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDeleteAppointment(appt.id)
-                    deleteCandidate = null
-                }) { Text("Liberar horário", color = MaterialTheme.colorScheme.error) }
+        ProtectedDeleteDialog(
+            itemTitle = "agendamento",
+            itemDescription = "Deseja excluir o agendamento de ${appt.clientName} em ${appt.scheduledDate} às ${appt.scheduledTime} e liberar o horário?",
+            expectedPassword = deletePassword,
+            onConfirmDelete = {
+                onDeleteAppointment(appt.id)
+                deleteCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") }
-            },
+            onDismiss = { deleteCandidate = null },
         )
     }
 }
@@ -442,7 +508,7 @@ private fun BookedSlotCard(
                         text = appointment.scheduledTime,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = NavyPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                     Surface(
                         color = NavyPrimary,
@@ -489,15 +555,41 @@ fun CalendarMonthView(
     workDays: List<Int>,
     markedDatesBr: Set<String> = emptySet(),
     allowNonWorkDays: Boolean = false,
+    blockPastDates: Boolean = false,
     onSelectDate: (String) -> Unit,
 ) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val todayCal = remember(nowMillis) { BrazilUtils.startOfTodayCal() }
+    val todayYear = todayCal.get(Calendar.YEAR)
+    val todayMonth = todayCal.get(Calendar.MONTH)
+    val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
+    val todayBr = remember(nowMillis) { BrazilUtils.formatCalendarBr(todayCal) }
+
     val initialCal = remember {
-        BrazilUtils.parseDateBr(selectedDateBr) ?: Calendar.getInstance(localeBr)
+        val parsed = BrazilUtils.parseDateBr(selectedDateBr)
+        when {
+            parsed == null -> todayCal
+            blockPastDates && parsed.before(todayCal) -> todayCal
+            else -> parsed
+        }
     }
     var displayYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
     var displayMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
 
-    val todayBr = remember { BrazilUtils.currentDateBr() }
+    if (blockPastDates && (displayYear < todayYear || (displayYear == todayYear && displayMonth < todayMonth))) {
+        displayYear = todayYear
+        displayMonth = todayMonth
+    }
+
+    val canGoPrevMonth = !blockPastDates ||
+        displayYear > todayYear ||
+        (displayYear == todayYear && displayMonth > todayMonth)
     val monthLabel = remember(displayYear, displayMonth) {
         val c = Calendar.getInstance(localeBr).apply {
             set(Calendar.YEAR, displayYear)
@@ -508,7 +600,7 @@ fun CalendarMonthView(
             .replaceFirstChar { it.titlecase(localeBr) }
     }
 
-    val dayCells = remember(displayYear, displayMonth) {
+    val dayCells = remember(displayYear, displayMonth, blockPastDates, todayYear, todayMonth, todayDay) {
         val cal = Calendar.getInstance(localeBr).apply {
             set(Calendar.YEAR, displayYear)
             set(Calendar.MONTH, displayMonth)
@@ -547,7 +639,9 @@ fun CalendarMonthView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
+                    enabled = canGoPrevMonth,
                     onClick = {
+                        if (!canGoPrevMonth) return@IconButton
                         if (displayMonth == 0) {
                             displayMonth = 11
                             displayYear--
@@ -561,7 +655,7 @@ fun CalendarMonthView(
                     text = monthLabel,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = NavyPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 IconButton(
                     onClick = {
@@ -601,49 +695,59 @@ fun CalendarMonthView(
                             val dateBr = BrazilUtils.formatCalendarBr(cal)
                             val dow = cal.get(Calendar.DAY_OF_WEEK)
                             val isWorking = workDays.contains(dow)
-                            val isSelected = dateBr == selectedDateBr
-                            val isToday = dateBr == todayBr
-                            val hasEvents = markedDatesBr.contains(dateBr)
-                            val clickable = isWorking || allowNonWorkDays
+                            val isPast = blockPastDates && cal.apply {
+                                set(Calendar.HOUR_OF_DAY, 0)
+                                set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }.before(todayCal)
+                            if (isPast) {
+                                Spacer(modifier = Modifier.weight(1f).height(48.dp))
+                            } else {
+                                val isSelected = dateBr == selectedDateBr
+                                val isToday = dateBr == todayBr
+                                val hasEvents = markedDatesBr.contains(dateBr)
+                                val clickable = isWorking || allowNonWorkDays
 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = when {
-                                    isSelected -> NavyPrimary
-                                    !isWorking -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                    else -> Color.Transparent
-                                },
-                                border = if (isToday && !isSelected) {
-                                    BorderStroke(1.5.dp, EmeraldSecondary)
-                                } else null,
-                                onClick = { if (clickable) onSelectDate(dateBr) },
-                                enabled = clickable,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = when {
+                                        isSelected -> NavyPrimary
+                                        !isWorking -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                        else -> Color.Transparent
+                                    },
+                                    border = if (isToday && !isSelected) {
+                                        BorderStroke(1.5.dp, EmeraldSecondary)
+                                    } else null,
+                                    onClick = { if (clickable) onSelectDate(dateBr) },
+                                    enabled = clickable,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp),
                                 ) {
-                                    Text(
-                                        text = cal.get(Calendar.DAY_OF_MONTH).toString(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            isSelected -> Color.White
-                                            !isWorking -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                    if (hasEvents) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(if (isSelected) Color.White else EmeraldSecondary),
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Text(
+                                            text = cal.get(Calendar.DAY_OF_MONTH).toString(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                isSelected -> Color.White
+                                                !isWorking -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            },
                                         )
+                                        if (hasEvents) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) Color.White else EmeraldSecondary),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -661,11 +765,43 @@ fun AvailableSlotGrid(
     scheduleConfig: ScheduleConfig,
     bookedSlotLabels: Set<String>,
     selectedTime: String,
+    blockPastTimes: Boolean = false,
     onSelectTime: (String) -> Unit,
 ) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
     val selectedCal = remember(selectedDateBr) { BrazilUtils.parseDateBr(selectedDateBr) }
+    val todayBr = remember(nowMillis) { BrazilUtils.currentDateBr() }
+    val isPastDate = blockPastTimes && remember(selectedDateBr, nowMillis) {
+        BrazilUtils.isDateBeforeToday(selectedDateBr)
+    }
     val isWorkDay = selectedCal != null && scheduleConfig.workDays.contains(selectedCal.get(Calendar.DAY_OF_WEEK))
     val slots = remember(scheduleConfig) { scheduleConfig.generateSlots() }
+    val nowMinutes = remember(nowMillis) {
+        val now = Calendar.getInstance(localeBr)
+        now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+    }
+
+    if (isPastDate) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Esta data já passou. Escolha hoje ou uma data futura no calendário.",
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(14.dp),
+            )
+        }
+        return
+    }
 
     if (!isWorkDay) {
         Surface(
@@ -683,7 +819,34 @@ fun AvailableSlotGrid(
         return
     }
 
-    val rows = remember(slots) { slots.chunked(3) }
+    val visibleSlots = remember(slots, selectedDateBr, todayBr, blockPastTimes, nowMinutes) {
+        if (blockPastTimes && selectedDateBr == todayBr) {
+            slots.filter { time ->
+                val slotMinutes = BrazilUtils.parseTimeToMinutes(time) ?: 0
+                slotMinutes > nowMinutes
+            }
+        } else {
+            slots
+        }
+    }
+
+    if (visibleSlots.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Não há mais horários disponíveis hoje. Escolha o próximo dia no calendário.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(14.dp),
+            )
+        }
+        return
+    }
+
+    val rows = remember(visibleSlots) { visibleSlots.chunked(3) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { rowSlots ->
             Row(
@@ -692,25 +855,27 @@ fun AvailableSlotGrid(
             ) {
                 rowSlots.forEach { time ->
                     val isBooked = bookedSlotLabels.contains("${selectedDateBr}_${time}")
-                    val isSelected = time == selectedTime && !isBooked
+                    val isPassed = false
+                    val isUnavailable = isBooked
+                    val isSelected = time == selectedTime && !isUnavailable
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = when {
                             isSelected -> EmeraldSecondary
-                            isBooked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            isUnavailable -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                             else -> MaterialTheme.colorScheme.surface
                         },
                         border = BorderStroke(
                             width = 1.dp,
                             color = when {
                                 isSelected -> EmeraldSecondary
-                                isBooked -> Color.Transparent
+                                isUnavailable -> Color.Transparent
                                 else -> MaterialTheme.colorScheme.outlineVariant
                             },
                         ),
-                        onClick = { if (!isBooked) onSelectTime(time) },
-                        enabled = !isBooked,
+                        onClick = { if (!isUnavailable) onSelectTime(time) },
+                        enabled = !isUnavailable,
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
@@ -727,20 +892,21 @@ fun AvailableSlotGrid(
                                 fontWeight = FontWeight.Bold,
                                 color = when {
                                     isSelected -> Color.White
-                                    isBooked -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    isUnavailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     else -> NavyPrimary
                                 },
                             )
                             Text(
                                 text = when {
                                     isBooked -> "Ocupado"
+                                    isPassed -> "Passou"
                                     isSelected -> "Escolhido"
                                     else -> "Livre"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = when {
                                     isSelected -> Color.White.copy(alpha = 0.9f)
-                                    isBooked -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                                    isUnavailable -> MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
                                     else -> EmeraldSecondary
                                 },
                             )
@@ -819,7 +985,7 @@ private fun ScheduleSettingsFullScreen(
                             text = "Dias de atendimento",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             text = "Os clientes só poderão agendar nos dias marcados abaixo.",
@@ -936,7 +1102,7 @@ private fun ScheduleSettingsFullScreen(
                             text = "Intervalo entre horários",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -975,7 +1141,10 @@ private fun ScheduleSettingsFullScreen(
                 Button(
                     enabled = !isBusy,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldSecondary,
+                        contentColor = Color.White,
+                    ),
                     onClick = {
                         when {
                             selectedDays.isEmpty() -> error = "Selecione pelo menos um dia de atendimento."
@@ -1025,8 +1194,36 @@ private fun AppointmentFormFullScreen(
     var clientExpanded by remember { mutableStateOf(false) }
     var serviceType by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    var selectedDate by remember { mutableStateOf(initialDate) }
-    var selectedTime by remember { mutableStateOf(initialTime.orEmpty()) }
+    val safeInitialDate = remember(initialDate, scheduleConfig) {
+        if (BrazilUtils.isDateBeforeToday(initialDate)) {
+            val cal = BrazilUtils.startOfTodayCal()
+            val allSlots = scheduleConfig.generateSlots()
+            var picked = BrazilUtils.formatCalendarBr(cal)
+            for (offset in 0..60) {
+                val cand = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
+                val candBr = BrazilUtils.formatCalendarBr(cand)
+                val isWork = scheduleConfig.workDays.contains(cand.get(Calendar.DAY_OF_WEEK))
+                val hasFuture = allSlots.any { !BrazilUtils.isDateTimeInPast(candBr, it) }
+                if (isWork && hasFuture) {
+                    picked = candBr
+                    break
+                }
+            }
+            picked
+        } else {
+            initialDate
+        }
+    }
+    val safeInitialTime = remember(safeInitialDate, initialTime) {
+        val candidate = initialTime.orEmpty()
+        if (candidate.isNotBlank() && !BrazilUtils.isDateTimeInPast(safeInitialDate, candidate)) {
+            candidate
+        } else {
+            ""
+        }
+    }
+    var selectedDate by remember { mutableStateOf(safeInitialDate) }
+    var selectedTime by remember { mutableStateOf(safeInitialTime) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val bookedLabels = remember(appointments) {
@@ -1127,6 +1324,7 @@ private fun AppointmentFormFullScreen(
                 CalendarMonthView(
                     selectedDateBr = selectedDate,
                     workDays = scheduleConfig.workDays,
+                    blockPastDates = true,
                     onSelectDate = {
                         selectedDate = it
                         selectedTime = ""
@@ -1144,6 +1342,7 @@ private fun AppointmentFormFullScreen(
                     scheduleConfig = scheduleConfig,
                     bookedSlotLabels = bookedLabels,
                     selectedTime = selectedTime,
+                    blockPastTimes = true,
                     onSelectTime = {
                         selectedTime = it
                         error = null
@@ -1178,13 +1377,25 @@ private fun AppointmentFormFullScreen(
                 Button(
                     enabled = !isBusy,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldSecondary,
+                        contentColor = Color.White,
+                    ),
                     onClick = {
                         val client = selectedClient
                         when {
                             client == null -> error = "Selecione um cliente."
                             serviceType.isBlank() -> error = "Informe o serviço."
+                            BrazilUtils.isDateBeforeToday(selectedDate) -> {
+                                error = "Não é possível agendar em data anterior a hoje."
+                                selectedDate = BrazilUtils.currentDateBr()
+                                selectedTime = ""
+                            }
                             selectedTime.isBlank() -> error = "Escolha um horário livre."
+                            BrazilUtils.isTimePastToday(selectedDate, selectedTime) -> {
+                                error = "Esse horário já passou hoje segundo o relógio do aparelho. Escolha um horário futuro ou outra data."
+                                selectedTime = ""
+                            }
                             bookedLabels.contains("${selectedDate}_${selectedTime}") -> error = "Este horário já está ocupado."
                             else -> onSave(
                                 Appointment(
