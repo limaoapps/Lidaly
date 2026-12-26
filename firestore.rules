@@ -51,6 +51,22 @@ service cloud.firestore {
       );
     }
 
+    function isValidSectorsList(data, key) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= 3 &&
+        (data[key].size() == 0 || (data[key][0] is string && data[key][0].size() >= 1 && data[key][0].size() <= 60))
+      );
+    }
+
+    function isValidRequestPhotos(data) {
+      return !('requestPhotoPaths' in data) || (
+        data.requestPhotoPaths is list &&
+        data.requestPhotoPaths.size() <= 4 &&
+        (data.requestPhotoPaths.size() == 0 || (data.requestPhotoPaths[0] is string && data.requestPhotoPaths[0].size() <= 500))
+      );
+    }
+
     function isValidUserProfile(data, userId) {
       return data.userId == userId &&
         isValidBoundedString(data.businessName, 0, 120) &&
@@ -59,6 +75,9 @@ service cloud.firestore {
         isValidBoundedString(data.document, 0, 20) &&
         isValidBoundedString(data.phone, 0, 25) &&
         isValidOptionalString(data, 'address', 300) &&
+        isValidSectorsList(data, 'sectors') &&
+        (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+        isValidOptionalString(data, 'publicSlug', 64) &&
         isValidOptionalString(data, 'pixKey', 140) &&
         isValidOptionalString(data, 'pixKeyType', 30) &&
         data.plan in ['FREE', 'PRO'] &&
@@ -173,66 +192,47 @@ service cloud.firestore {
         isValidOptionalString(data, 'accessCode', 10) &&
         isValidOptionalString(data, 'scheduledDate', 30) &&
         isValidOptionalString(data, 'scheduledTime', 15) &&
+        isValidRequestPhotos(data) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
 
     function isValidPublicQuote(data) {
-      return isValidBoundedString(data.ownerUid, 1, 128) &&
-        isValidBoundedString(data.quoteId, 1, 128) &&
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.quoteId is string && data.quoteId.size() >= 1 && data.quoteId.size() <= 128 &&
         data.quoteNumber is int && data.quoteNumber >= 1 && data.quoteNumber <= 999999 &&
-        isValidBoundedString(data.businessName, 0, 120) &&
-        isValidBoundedString(data.businessTrade, 0, 80) &&
-        isValidBoundedString(data.businessPhone, 0, 25) &&
-        isValidBoundedString(data.clientName, 1, 120) &&
-        isValidBoundedString(data.serviceType, 1, 100) &&
-        isValidBoundedString(data.description, 0, 2000) &&
-        isValidBoundedString(data.materials, 0, 2000) &&
+        data.businessName is string && data.businessName.size() <= 120 &&
+        data.businessTrade is string && data.businessTrade.size() <= 80 &&
+        data.businessPhone is string && data.businessPhone.size() <= 25 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+        data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 100 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.materials is string && data.materials.size() <= 2000 &&
         data.materialsTotal is number && data.materialsTotal >= 0 && data.materialsTotal <= 9999999 &&
         data.laborValue is number && data.laborValue >= 0 && data.laborValue <= 9999999 &&
         data.travelFee is number && data.travelFee >= 0 && data.travelFee <= 9999999 &&
         data.totalValue is number && data.totalValue >= 0 && data.totalValue <= 29999999 &&
-        isValidBoundedString(data.executionTerm, 0, 100) &&
-        isValidBoundedString(data.warranty, 0, 100) &&
+        data.executionTerm is string && data.executionTerm.size() <= 100 &&
+        data.warranty is string && data.warranty.size() <= 100 &&
         data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
-        isValidOptionalString(data, 'scheduledDate', 30) &&
-        isValidOptionalString(data, 'scheduledTime', 15) &&
         data.workDays is list && data.workDays.size() >= 1 && data.workDays.size() <= 7 &&
         data.startHour is int && data.startHour >= 0 && data.startHour <= 22 &&
         data.endHour is int && data.endHour >= 1 && data.endHour <= 23 &&
         data.slotIntervalMinutes in [30, 60, 90, 120] &&
         data.bookedSlots is list && data.bookedSlots.size() <= 200 &&
-        isValidBoundedString(data.accessCodeHash, 64, 64) &&
-        isValidOptionalString(data, 'accessCodeAttempt', 10) &&
-        (!('showMaterialPrices' in data) || data.showMaterialPrices is bool) &&
-        (!('showTravelFee' in data) || data.showTravelFee is bool) &&
-        (!('showLaborValue' in data) || data.showLaborValue is bool) &&
-        isValidOptionalString(data, 'workOrderStatus', 30) &&
-        isValidOptionalString(data, 'completedDate', 30) &&
-        (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
-        isValidOptionalString(data, 'warrantyExpiresAt', 30) &&
-        (!('rescheduleUnlocked' in data) || data.rescheduleUnlocked is bool) &&
-        isValidOptionalString(data, 'warrantyClaimStatus', 30) &&
-        isValidOptionalString(data, 'warrantyClaimId', 64) &&
-        isValidOptionalString(data, 'warrantyClaimDescription', 1500) &&
-        isValidOptionalString(data, 'warrantyClaimDate', 40) &&
-        (!('warrantyClaimPhotoCount' in data) || (data.warrantyClaimPhotoCount is int && data.warrantyClaimPhotoCount >= 0 && data.warrantyClaimPhotoCount <= 4)) &&
-        isValidOptionalString(data, 'businessPixKey', 140) &&
-        isValidOptionalString(data, 'businessPixKeyType', 30) &&
-        (!('advancePaymentPercent' in data) || (data.advancePaymentPercent is int && data.advancePaymentPercent >= 0 && data.advancePaymentPercent <= 100)) &&
-        (!('advancePaymentAmount' in data) || (data.advancePaymentAmount is number && data.advancePaymentAmount >= 0 && data.advancePaymentAmount <= 29999999)) &&
-        isValidOptionalString(data, 'advancePaymentMethod', 30) &&
-        (!('advanceReceiptStatus' in data) || data.advanceReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
-        isValidOptionalString(data, 'advanceReceiptName', 160) &&
-        isValidOptionalString(data, 'advanceReceiptMime', 100) &&
-        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 29999999)) &&
-        (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'PARTIAL', 'RECEIVED']) &&
-        isValidOptionalString(data, 'finalPaymentMethod', 30) &&
-        (!('finalPaymentAmount' in data) || (data.finalPaymentAmount is number && data.finalPaymentAmount >= 0 && data.finalPaymentAmount <= 29999999)) &&
-        (!('finalReceiptStatus' in data) || data.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
-        isValidOptionalString(data, 'finalReceiptName', 160) &&
-        isValidOptionalString(data, 'finalReceiptMime', 100) &&
-        isValidTimestamp(data.updatedAt);
+        data.accessCodeHash is string && data.accessCodeHash.size() == 64 &&
+        data.get('advancePaymentPercent', 0) is int && data.get('advancePaymentPercent', 0) >= 0 && data.get('advancePaymentPercent', 0) <= 100 &&
+        data.get('advancePaymentAmount', 0) is number && data.get('advancePaymentAmount', 0) >= 0 &&
+        data.get('advanceReceiptStatus', '') in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED'] &&
+        data.get('paidAmount', 0) is number && data.get('paidAmount', 0) >= 0 &&
+        data.get('paymentStatus', 'PENDING') in ['PENDING', 'PARTIAL', 'RECEIVED'] &&
+        data.get('finalPaymentAmount', 0) is number && data.get('finalPaymentAmount', 0) >= 0 &&
+        data.get('finalReceiptStatus', '') in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED'] &&
+        data.get('warrantyClaimPhotoCount', 0) is int && data.get('warrantyClaimPhotoCount', 0) <= 4 &&
+        data.get('businessSectors', []) is list && data.get('businessSectors', []).size() <= 3 &&
+        data.get('quoteRequestStatus', '') in ['', 'OPEN', 'APPROVED', 'REJECTED'] &&
+        data.get('quoteRequestPhotoCount', 0) is int && data.get('quoteRequestPhotoCount', 0) <= 4 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidPinAttempt(token, data, existingData) {
@@ -323,7 +323,10 @@ service cloud.firestore {
           'advanceReceiptStatus', 'advanceReceiptName', 'advanceReceiptMime',
           'paidAmount', 'paymentStatus',
           'finalPaymentMethod', 'finalPaymentAmount', 'finalReceiptStatus',
-          'finalReceiptName', 'finalReceiptMime', 'updatedAt'
+          'finalReceiptName', 'finalReceiptMime',
+          'businessSectors', 'quoteRequestStatus', 'quoteRequestId', 'quoteRequestTitle',
+          'quoteRequestSector', 'quoteRequestDescription', 'quoteRequestDate', 'quoteRequestPhotoCount',
+          'updatedAt'
         ]) &&
         (!('quoteNumber' in keys) || (inc.quoteNumber is int && inc.quoteNumber >= 1 && inc.quoteNumber <= 999999)) &&
         (!('businessName' in keys) || (inc.businessName is string && inc.businessName.size() <= 120)) &&
@@ -375,7 +378,10 @@ service cloud.firestore {
         (!('finalPaymentAmount' in keys) || (inc.finalPaymentAmount is number && inc.finalPaymentAmount >= 0 && inc.finalPaymentAmount <= 29999999)) &&
         (!('finalReceiptStatus' in keys) || inc.finalReceiptStatus in ['', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED']) &&
         (!('finalReceiptName' in keys) || (inc.finalReceiptName is string && inc.finalReceiptName.size() <= 160)) &&
-        (!('finalReceiptMime' in keys) || (inc.finalReceiptMime is string && inc.finalReceiptMime.size() <= 100));
+        (!('finalReceiptMime' in keys) || (inc.finalReceiptMime is string && inc.finalReceiptMime.size() <= 100)) &&
+        (!('businessSectors' in keys) || isValidSectorsList(inc, 'businessSectors')) &&
+        (!('quoteRequestStatus' in keys) || inc.quoteRequestStatus in ['', 'OPEN', 'APPROVED', 'REJECTED']) &&
+        (!('quoteRequestPhotoCount' in keys) || (inc.quoteRequestPhotoCount is int && inc.quoteRequestPhotoCount >= 0 && inc.quoteRequestPhotoCount <= 4));
     }
 
     function isValidClientScheduleOrRejectUpdate(inc, ext, keys) {
@@ -429,6 +435,18 @@ service cloud.firestore {
           inc.get('warrantyClaimStatus', '') == 'OPEN' &&
           inc.get('warrantyClaimDescription', '') is string && inc.get('warrantyClaimDescription', '').size() >= 3 && inc.get('warrantyClaimDescription', '').size() <= 1500 &&
           inc.get('warrantyClaimPhotoCount', 0) is int && inc.get('warrantyClaimPhotoCount', 0) >= 0 && inc.get('warrantyClaimPhotoCount', 0) <= 4
+        ) ||
+        (
+          ext.status == 'APPROVED' &&
+          inc.status == 'APPROVED' &&
+          ext.get('quoteRequestStatus', '') != 'OPEN' &&
+          keys.hasOnly(['quoteRequestStatus', 'quoteRequestId', 'quoteRequestTitle', 'quoteRequestSector', 'quoteRequestDescription', 'quoteRequestDate', 'quoteRequestPhotoCount', 'accessCodeAttempt', 'updatedAt']) &&
+          inc.get('quoteRequestStatus', '') == 'OPEN' &&
+          inc.get('quoteRequestTitle', '') is string && inc.get('quoteRequestTitle', '').size() >= 3 && inc.get('quoteRequestTitle', '').size() <= 120 &&
+          inc.get('quoteRequestSector', '') is string && inc.get('quoteRequestSector', '').size() >= 1 && inc.get('quoteRequestSector', '').size() <= 60 &&
+          (ext.get('businessSectors', []).size() == 0 || inc.get('quoteRequestSector', '') in ext.get('businessSectors', [])) &&
+          inc.get('quoteRequestDescription', '') is string && inc.get('quoteRequestDescription', '').size() >= 3 && inc.get('quoteRequestDescription', '').size() <= 1500 &&
+          inc.get('quoteRequestPhotoCount', 0) is int && inc.get('quoteRequestPhotoCount', 0) >= 0 && inc.get('quoteRequestPhotoCount', 0) <= 4
         );
     }
 
@@ -643,6 +661,102 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
       }
+
+      match /quoteRequestPhotos/{photoId} {
+        allow get, list: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+
+        allow create, update: if isValidId(token) &&
+          photoId in ['0', '1', '2', '3'] &&
+          get(/databases/$(database)/documents/publicQuotes/$(token)).data.status == 'APPROVED' &&
+          isValidPinAttempt(token, incoming(), get(/databases/$(database)/documents/publicQuotes/$(token)).data) &&
+          incoming().requestId is string && incoming().requestId.size() >= 1 && incoming().requestId.size() <= 64 &&
+          incoming().dataUrl is string && incoming().dataUrl.size() >= 25 && incoming().dataUrl.size() <= 300000 &&
+          incoming().dataUrl[0:23] == 'data:image/jpeg;base64,' &&
+          isValidTimestamp(incoming().createdAt);
+
+        allow delete: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuotes/$(token)).data.ownerUid);
+      }
+    }
+
+    // Permanent public business profile (for open quote request intake page — NO PIN required)
+    match /publicProfiles/{slug} {
+      allow get: if isValidId(slug);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isOwner(incoming().ownerUid) &&
+        isValidId(slug) &&
+        incoming().keys().hasOnly(['ownerUid', 'businessName', 'businessTrade', 'businessPhone', 'businessAddress', 'businessSectors', 'updatedAt']) &&
+        incoming().businessName is string && incoming().businessName.size() <= 120 &&
+        incoming().businessTrade is string && incoming().businessTrade.size() <= 80 &&
+        incoming().businessPhone is string && incoming().businessPhone.size() <= 25 &&
+        incoming().businessAddress is string && incoming().businessAddress.size() <= 300 &&
+        incoming().businessSectors is list && incoming().businessSectors.size() <= 3 &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(existing().ownerUid) &&
+        isValidId(slug) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().keys().hasOnly(['ownerUid', 'businessName', 'businessTrade', 'businessPhone', 'businessAddress', 'businessSectors', 'updatedAt']) &&
+        incoming().businessName is string && incoming().businessName.size() <= 120 &&
+        incoming().businessTrade is string && incoming().businessTrade.size() <= 80 &&
+        incoming().businessPhone is string && incoming().businessPhone.size() <= 25 &&
+        incoming().businessAddress is string && incoming().businessAddress.size() <= 300 &&
+        incoming().businessSectors is list && incoming().businessSectors.size() <= 3 &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isOwner(existing().ownerUid);
+    }
+
+    // Public quote requests sent from /solicitar.html?empresa=<slug> (no PIN; owner-only read/manage)
+    match /publicQuoteRequests/{requestId} {
+      allow get, list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isValidId(requestId) &&
+        incoming().keys().hasOnly(['ownerUid', 'publicSlug', 'clientName', 'clientPhone', 'clientAddress', 'title', 'sector', 'description', 'photoCount', 'status', 'createdAtLabel', 'createdAt', 'updatedAt']) &&
+        incoming().publicSlug is string && isValidId(incoming().publicSlug) &&
+        exists(/databases/$(database)/documents/publicProfiles/$(incoming().publicSlug)) &&
+        incoming().ownerUid == get(/databases/$(database)/documents/publicProfiles/$(incoming().publicSlug)).data.ownerUid &&
+        incoming().status == 'OPEN' &&
+        incoming().clientName is string && incoming().clientName.size() >= 2 && incoming().clientName.size() <= 120 &&
+        incoming().clientPhone is string && incoming().clientPhone.size() >= 8 && incoming().clientPhone.size() <= 25 &&
+        incoming().clientAddress is string && incoming().clientAddress.size() <= 300 &&
+        incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 120 &&
+        incoming().sector is string && incoming().sector.size() >= 1 && incoming().sector.size() <= 60 &&
+        (
+          get(/databases/$(database)/documents/publicProfiles/$(incoming().publicSlug)).data.businessSectors.size() == 0 ||
+          incoming().sector in get(/databases/$(database)/documents/publicProfiles/$(incoming().publicSlug)).data.businessSectors
+        ) &&
+        incoming().description is string && incoming().description.size() >= 3 && incoming().description.size() <= 1500 &&
+        incoming().photoCount is int && incoming().photoCount >= 0 && incoming().photoCount <= 4 &&
+        incoming().createdAtLabel is string && incoming().createdAtLabel.size() <= 40 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isOwner(existing().ownerUid) &&
+        isValidId(requestId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().publicSlug == existing().publicSlug &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status in ['OPEN', 'APPROVED', 'REJECTED'] &&
+        isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isOwner(existing().ownerUid);
+
+      match /photos/{photoId} {
+        allow get, list: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuoteRequests/$(requestId)).data.ownerUid);
+
+        allow create: if isValidId(requestId) &&
+          photoId in ['0', '1', '2', '3'] &&
+          incoming().keys().hasOnly(['requestId', 'dataUrl', 'createdAt']) &&
+          incoming().requestId == requestId &&
+          existsAfter(/databases/$(database)/documents/publicQuoteRequests/$(requestId)) &&
+          getAfter(/databases/$(database)/documents/publicQuoteRequests/$(requestId)).data.status == 'OPEN' &&
+          incoming().dataUrl is string && incoming().dataUrl.size() >= 25 && incoming().dataUrl.size() <= 300000 &&
+          incoming().dataUrl[0:23] == 'data:image/jpeg;base64,' &&
+          isValidTimestamp(incoming().createdAt);
+
+        allow delete: if isSignedIn() && isOwner(get(/databases/$(database)/documents/publicQuoteRequests/$(requestId)).data.ownerUid);
+      }
     }
 
     match /users/{userId} {
@@ -652,7 +766,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         isValidId(userId) &&
         incoming().keys().hasAll(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'plan', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'sectors', 'onboardingCompleted', 'publicSlug', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'nextOsNumber', 'nextQuoteNumber', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -661,7 +775,7 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'ownerName', 'trade', 'document', 'phone', 'address', 'sectors', 'onboardingCompleted', 'publicSlug', 'pixKey', 'pixKeyType', 'plan', 'subscriptionEmail', 'subscriptionExpiresAt', 'trialUsed', 'logoPath', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['nextOsNumber', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['nextQuoteNumber', 'updatedAt'])
         );
@@ -761,7 +875,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(quoteId) &&
           incoming().keys().hasAll(['userId', 'quoteNumber', 'clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status', 'yearMonth', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'quoteNumber', 'clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status', 'yearMonth', 'linkedOsId', 'linkedOsNumber', 'publicToken', 'accessCode', 'scheduledDate', 'scheduledTime', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'quoteNumber', 'clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'status', 'yearMonth', 'linkedOsId', 'linkedOsNumber', 'publicToken', 'accessCode', 'scheduledDate', 'scheduledTime', 'requestPhotoPaths', 'createdAt', 'updatedAt']) &&
           incoming().status == 'PENDING' &&
           isValidQuote(incoming(), userId);
 
@@ -773,7 +887,7 @@ service cloud.firestore {
           incoming().quoteNumber == existing().quoteNumber &&
           (
             (existing().status == 'PENDING' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'publicToken', 'accessCode', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['clientId', 'clientName', 'clientCpf', 'clientPhone', 'clientAddress', 'serviceType', 'description', 'materials', 'materialsTotal', 'materialItems', 'laborValue', 'travelFee', 'totalValue', 'executionTerm', 'warranty', 'publicToken', 'accessCode', 'requestPhotoPaths', 'updatedAt'])) ||
             (existing().status == 'PENDING' && incoming().status == 'APPROVED' &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'linkedOsId', 'linkedOsNumber', 'scheduledDate', 'scheduledTime', 'updatedAt'])) ||
             (existing().status == 'APPROVED' && incoming().status == 'PENDING' &&

@@ -45,6 +45,8 @@
     .btn-warranty { background: var(--danger); color: #fff; width: 100%; margin-top: 12px; }
     .btn-warranty:disabled { background: #CBD5E1; color: #64748B; cursor: not-allowed; }
     .btn-pay-rest { background: var(--emerald); color: #fff; width: 100%; margin-top: 12px; }
+    .btn-quote-req { background: #fff; color: var(--emerald); border: 2px solid var(--emerald); width: 100%; margin-top: 10px; }
+    .btn-quote-req:disabled { background: #E9EEF4; color: #64748B; border-color: #CBD5E1; cursor: not-allowed; }
     .btn-wa { background: var(--wa); color: #fff; width: 100%; margin-top: 10px; }
     .btn-nav { background: var(--bg); color: var(--navy); padding: 0 12px; min-width: 44px; min-height: 44px; border-radius: 10px; }
     .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 700; color: var(--navy); gap: 8px; }
@@ -77,6 +79,8 @@
     .btn-unlock { background: var(--navy); color: #fff; width: 100%; margin-top: 12px; }
     .textarea { width: 100%; min-height: 110px; border: 1.5px solid var(--border); border-radius: 12px; padding: 12px; font-size: 14px; color: var(--text); resize: vertical; outline: none; margin-top: 6px; }
     .textarea:focus { border-color: var(--navy); }
+    .field-input { width: 100%; min-height: 48px; border: 1.5px solid var(--border); border-radius: 12px; padding: 11px 12px; font-size: 14px; color: var(--text); background: #fff; outline: none; margin-top: 6px; }
+    .field-input:focus { border-color: var(--navy); }
     .photo-picker { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border: 1.5px dashed var(--navy); border-radius: 12px; color: var(--navy); background: #F0F6FC; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 8px; padding: 10px; }
     .photo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
     .photo-thumb { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--bg); }
@@ -244,6 +248,26 @@
         <button class="btn-back" id="btnBackFromWarranty">Voltar</button>
       </div>
 
+      <!-- ETAPA 5: FORMULÁRIO DE SOLICITAÇÃO DE NOVO ORÇAMENTO -->
+      <div id="quoteRequestCard" class="card hidden">
+        <h3 style="margin:0 0 6px;color:var(--emerald);">Gerar orçamento</h3>
+        <p style="margin:0 0 12px;font-size:13px;color:var(--muted);">Informe o problema, escolha o setor e, se quiser, envie até 4 fotos para o profissional preparar seu orçamento.</p>
+        <div class="label">Título do problema *</div>
+        <input id="quoteReqTitle" type="text" class="field-input" maxlength="120" placeholder="Ex: Tomada da cozinha sem energia" />
+        <div class="label" style="margin-top:12px;">Setor *</div>
+        <select id="quoteReqSector" class="field-input"></select>
+        <div class="label" style="margin-top:12px;">Descrição *</div>
+        <textarea id="quoteReqDesc" class="textarea" maxlength="1500" placeholder="Explique os detalhes do serviço que você precisa..."></textarea>
+        <div class="label" style="margin-top:12px;">Fotos (opcional — máx. 4)</div>
+        <label class="photo-picker" for="quoteReqPhotosInput">+ Adicionar fotos</label>
+        <input id="quoteReqPhotosInput" type="file" accept="image/*" multiple class="hidden" />
+        <div id="quoteReqPhotoGrid" class="photo-grid"></div>
+        <div id="quoteReqPhotoStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+        <div id="quoteReqError" class="error hidden"></div>
+        <button type="button" class="btn-confirm" id="btnSubmitQuoteRequest">Enviar pedido de orçamento</button>
+        <button type="button" class="btn-back" id="btnBackFromQuoteRequest">Voltar</button>
+      </div>
+
       <!-- ETAPA FINAL: STATUS / PÓS-APROVAÇÃO -->
       <div id="statusApproved" class="card hidden"></div>
       <div id="statusRejected" class="card status-box status-rejected hidden">
@@ -262,6 +286,12 @@
     const RESCHEDULE_CUTOFF_MS = 24 * 60 * 60 * 1000;
     const WARRANTY_WAIT_MS = 24 * 60 * 60 * 1000;
     const MAX_WARRANTY_PHOTOS = 4;
+    const MAX_REQUEST_PHOTOS = 4;
+    const DEFAULT_SECTORS = [
+      "Elétrica", "Hidráulica", "Pintura", "Mecânica", "Alvenaria",
+      "Refrigeração", "Instalação", "Manutenção", "Montagem de Móveis",
+      "Serralheria", "Vidraçaria", "Marcenaria", "Outros Serviços"
+    ];
     const MAX_PHOTO_DATAURL_LEN = 290000;
     const MAX_RECEIPT_DATAURL_LEN = 740000;
 
@@ -271,6 +301,7 @@
     let selectedTime = "";
     let isRescheduleMode = false;
     let warrantyPhotos = [];
+    let quoteRequestPhotos = [];
     let viewYear = new Date().getFullYear();
     let viewMonth = new Date().getMonth();
     let selectedAdvancePreset = "0";
@@ -1263,10 +1294,62 @@
       renderAdvancePaymentUI();
     }
 
+    function buildQuoteRequestSectionHtml() {
+      const status = docData.quoteRequestStatus || "";
+      let notice = "";
+      if (status === "OPEN") {
+        notice = `<div class="notice-box notice-amber">
+          <strong>Pedido de orçamento enviado</strong><br>
+          ${escHtml(docData.quoteRequestTitle || "")} (${escHtml(docData.quoteRequestSector || "")}) — aguardando resposta do profissional.
+        </div>`;
+      } else if (status === "APPROVED") {
+        notice = `<div class="notice-box notice-green">
+          <strong>Último pedido aprovado!</strong><br>
+          O profissional recebeu "${escHtml(docData.quoteRequestTitle || "")}" e está preparando seu orçamento.
+        </div>`;
+      } else if (status === "REJECTED") {
+        notice = `<div class="notice-box notice-red">
+          <strong>Último pedido não aprovado</strong><br>
+          Se quiser, você pode enviar uma nova solicitação com mais detalhes.
+        </div>`;
+      }
+      const btnHtml = status === "OPEN"
+        ? `<button type="button" class="btn-quote-req" id="btnOpenQuoteRequest" disabled>Pedido de orçamento enviado</button>`
+        : `<button type="button" class="btn-quote-req" id="btnOpenQuoteRequest">Gerar orçamento</button>`;
+      return `${notice}${btnHtml}`;
+    }
+
+    function openQuoteRequestForm() {
+      document.getElementById("statusApproved").classList.add("hidden");
+      document.getElementById("warrantyCard").classList.add("hidden");
+      document.getElementById("quoteReqError").classList.add("hidden");
+      const sectorSelect = document.getElementById("quoteReqSector");
+      const sectors = (docData.businessSectors && docData.businessSectors.length)
+        ? docData.businessSectors
+        : DEFAULT_SECTORS;
+      sectorSelect.innerHTML = "";
+      sectors.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        sectorSelect.appendChild(opt);
+      });
+      renderQuoteRequestPhotos();
+      document.getElementById("quoteRequestCard").classList.remove("hidden");
+    }
+
+    function bindQuoteRequestButton() {
+      const btn = document.getElementById("btnOpenQuoteRequest");
+      if (btn && docData.quoteRequestStatus !== "OPEN") {
+        btn.onclick = () => openQuoteRequestForm();
+      }
+    }
+
     function showApprovedBox() {
       document.getElementById("detailsStep").classList.add("hidden");
       document.getElementById("scheduleCard").classList.add("hidden");
       document.getElementById("warrantyCard").classList.add("hidden");
+      document.getElementById("quoteRequestCard").classList.add("hidden");
 
       const box = document.getElementById("statusApproved");
       const osStatus = docData.workOrderStatus || "";
@@ -1335,11 +1418,13 @@
               O prazo de garantia conta a partir da conclusão original do serviço e não se renova após atendimento de garantia.
             </div>
             ${warrantyBtnHtml}
+            ${buildQuoteRequestSectionHtml()}
             ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
           `;
           box.classList.remove("hidden");
           bindAdvanceReviewActions();
           bindFinalPaymentActions();
+          bindQuoteRequestButton();
           const wBtn = document.getElementById("btnOpenWarranty");
           if (wBtn && isWarrantyUnlocked) {
             wBtn.onclick = () => {
@@ -1378,11 +1463,13 @@
               <strong>Garantia vencida</strong>${expiryStr ? ` em <strong>${expiryStr}</strong>.` : "."}<br>
               Caso precise de novo atendimento, fale diretamente pelo WhatsApp.
             </div>
+            ${buildQuoteRequestSectionHtml()}
             ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
           `;
           box.classList.remove("hidden");
           bindAdvanceReviewActions();
           bindFinalPaymentActions();
+          bindQuoteRequestButton();
         }
         return;
       }
@@ -1398,10 +1485,12 @@
             <p>${statusDesc}<br>Por isso, o reagendamento pelo link não está mais disponível.</p>
           </div>
           ${advanceSummaryHtml}
+          ${buildQuoteRequestSectionHtml()}
           ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
         `;
         box.classList.remove("hidden");
         bindAdvanceReviewActions();
+        bindQuoteRequestButton();
         return;
       }
 
@@ -1433,11 +1522,13 @@
           </div>
           ${advanceSummaryHtml}
           <button type="button" class="btn-reschedule" id="btnReschedule">Escolher nova data e horário</button>
+          ${buildQuoteRequestSectionHtml()}
           ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
         `;
         box.classList.remove("hidden");
         document.getElementById("btnReschedule").onclick = () => openScheduleView(true);
         bindAdvanceReviewActions();
+        bindQuoteRequestButton();
       } else if (canReschedule) {
         box.innerHTML = `
           <div class="status-box status-approved">
@@ -1447,11 +1538,13 @@
           ${advanceSummaryHtml}
           <button type="button" class="btn-reschedule" id="btnReschedule">Reagendar data/horário</button>
           <p style="margin:8px 0 0;font-size:12px;color:var(--muted);text-align:center;">Permitido com pelo menos 24 horas de antecedência.</p>
+          ${buildQuoteRequestSectionHtml()}
           ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
         `;
         box.classList.remove("hidden");
         document.getElementById("btnReschedule").onclick = () => openScheduleView(true);
         bindAdvanceReviewActions();
+        bindQuoteRequestButton();
       } else {
         box.innerHTML = `
           <div class="status-box status-approved">
@@ -1463,10 +1556,12 @@
           <div class="notice-box notice-amber">
             Faltam menos de 24 horas para o atendimento agendado. Para solicitar alteração de horário, fale diretamente pelo WhatsApp.
           </div>
+          ${buildQuoteRequestSectionHtml()}
           ${waUrl ? `<a class="btn-link btn-wa" href="${waUrl}" target="_blank" rel="noopener">Falar no WhatsApp</a>` : ""}
         `;
         box.classList.remove("hidden");
         bindAdvanceReviewActions();
+        bindQuoteRequestButton();
       }
     }
 
@@ -1684,6 +1779,168 @@
       }
     };
 
+    function renderQuoteRequestPhotos() {
+      const grid = document.getElementById("quoteReqPhotoGrid");
+      const statusEl = document.getElementById("quoteReqPhotoStatus");
+      grid.innerHTML = "";
+      quoteRequestPhotos.forEach((dataUrl, idx) => {
+        const div = document.createElement("div");
+        div.className = "photo-thumb";
+        const img = document.createElement("img");
+        img.src = dataUrl;
+        img.alt = `Foto ${idx + 1}`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "photo-remove";
+        rm.textContent = "×";
+        rm.onclick = () => {
+          quoteRequestPhotos.splice(idx, 1);
+          renderQuoteRequestPhotos();
+        };
+        div.appendChild(img);
+        div.appendChild(rm);
+        grid.appendChild(div);
+      });
+      statusEl.textContent = quoteRequestPhotos.length
+        ? `${quoteRequestPhotos.length} de ${MAX_REQUEST_PHOTOS} foto(s) pronta(s) para envio.`
+        : "";
+    }
+
+    document.getElementById("quoteReqPhotosInput").addEventListener("change", async (e) => {
+      const err = document.getElementById("quoteReqError");
+      err.classList.add("hidden");
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (!files.length) return;
+      const remainingSlots = MAX_REQUEST_PHOTOS - quoteRequestPhotos.length;
+      if (remainingSlots <= 0) {
+        err.textContent = `Você pode enviar no máximo ${MAX_REQUEST_PHOTOS} fotos.`;
+        err.classList.remove("hidden");
+        return;
+      }
+      document.getElementById("quoteReqPhotoStatus").textContent = "Otimizando fotos...";
+      const toProcess = files.slice(0, remainingSlots);
+      for (const file of toProcess) {
+        try {
+          const dataUrl = await compressImageToJpegDataUrl(file);
+          quoteRequestPhotos.push(dataUrl);
+        } catch (ex) {
+          err.textContent = ex.message || "Erro ao processar uma das fotos.";
+          err.classList.remove("hidden");
+        }
+      }
+      if (files.length > remainingSlots) {
+        err.textContent = `Apenas as primeiras ${MAX_REQUEST_PHOTOS} fotos foram adicionadas.`;
+        err.classList.remove("hidden");
+      }
+      renderQuoteRequestPhotos();
+    });
+
+    document.getElementById("btnBackFromQuoteRequest").onclick = () => {
+      document.getElementById("quoteRequestCard").classList.add("hidden");
+      showApprovedBox();
+    };
+
+    document.getElementById("btnSubmitQuoteRequest").onclick = async () => {
+      const err = document.getElementById("quoteReqError");
+      err.classList.add("hidden");
+      const title = document.getElementById("quoteReqTitle").value.trim();
+      const sector = document.getElementById("quoteReqSector").value.trim();
+      const desc = document.getElementById("quoteReqDesc").value.trim();
+      if (title.length < 3) {
+        err.textContent = "Informe o título do problema (mínimo 3 caracteres).";
+        err.classList.remove("hidden");
+        return;
+      }
+      if (!sector) {
+        err.textContent = "Selecione um setor.";
+        err.classList.remove("hidden");
+        return;
+      }
+      if (desc.length < 3) {
+        err.textContent = "Descreva o problema com pelo menos 3 caracteres.";
+        err.classList.remove("hidden");
+        return;
+      }
+      const btn = document.getElementById("btnSubmitQuoteRequest");
+      btn.disabled = true;
+      btn.textContent = "Enviando...";
+      const requestId = `qr_${Date.now()}`;
+      const requestDate = fmtDateTimeNow();
+      const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuotes/${token}`;
+
+      const writes = [{
+        update: {
+          name: parentDocName,
+          fields: {
+            quoteRequestStatus: { stringValue: "OPEN" },
+            quoteRequestId: { stringValue: requestId },
+            quoteRequestTitle: { stringValue: title.slice(0, 120) },
+            quoteRequestSector: { stringValue: sector },
+            quoteRequestDescription: { stringValue: desc.slice(0, 1500) },
+            quoteRequestDate: { stringValue: requestDate },
+            quoteRequestPhotoCount: { integerValue: String(quoteRequestPhotos.length) },
+            accessCodeAttempt: { stringValue: verifiedPin },
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            "quoteRequestStatus",
+            "quoteRequestId",
+            "quoteRequestTitle",
+            "quoteRequestSector",
+            "quoteRequestDescription",
+            "quoteRequestDate",
+            "quoteRequestPhotoCount",
+            "accessCodeAttempt",
+          ],
+        },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      }];
+
+      quoteRequestPhotos.forEach((dataUrl, idx) => {
+        writes.push({
+          update: {
+            name: `${parentDocName}/quoteRequestPhotos/${idx}`,
+            fields: {
+              requestId: { stringValue: requestId },
+              dataUrl: { stringValue: dataUrl },
+              accessCodeAttempt: { stringValue: verifiedPin },
+            },
+          },
+          updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+        });
+      });
+
+      try {
+        const res = await fetch(`${BASE_URL}:commit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ writes }),
+        });
+        if (!res.ok) throw new Error("Não foi possível enviar seu pedido de orçamento. Verifique se já existe um pedido em aberto.");
+        docData.quoteRequestStatus = "OPEN";
+        docData.quoteRequestId = requestId;
+        docData.quoteRequestTitle = title;
+        docData.quoteRequestSector = sector;
+        docData.quoteRequestDescription = desc;
+        docData.quoteRequestDate = requestDate;
+        docData.quoteRequestPhotoCount = quoteRequestPhotos.length;
+        quoteRequestPhotos = [];
+        document.getElementById("quoteReqTitle").value = "";
+        document.getElementById("quoteReqDesc").value = "";
+        renderQuoteRequestPhotos();
+        btn.disabled = false;
+        btn.textContent = "Enviar pedido de orçamento";
+        showApprovedBox();
+      } catch (ex) {
+        btn.disabled = false;
+        btn.textContent = "Enviar pedido de orçamento";
+        err.textContent = ex.message || "Erro ao enviar pedido.";
+        err.classList.remove("hidden");
+      }
+    };
+
     async function init() {
       if (!token) { showError("Link inválido: token do orçamento não informado."); return; }
       try {
@@ -1734,6 +1991,14 @@
           warrantyClaimDescription: getStr(f, "warrantyClaimDescription"),
           warrantyClaimDate: getStr(f, "warrantyClaimDate"),
           warrantyClaimPhotoCount: getNum(f, "warrantyClaimPhotoCount"),
+          businessSectors: getArr(f, "businessSectors"),
+          quoteRequestStatus: getStr(f, "quoteRequestStatus"),
+          quoteRequestId: getStr(f, "quoteRequestId"),
+          quoteRequestTitle: getStr(f, "quoteRequestTitle"),
+          quoteRequestSector: getStr(f, "quoteRequestSector"),
+          quoteRequestDescription: getStr(f, "quoteRequestDescription"),
+          quoteRequestDate: getStr(f, "quoteRequestDate"),
+          quoteRequestPhotoCount: getNum(f, "quoteRequestPhotoCount"),
         };
 
         document.getElementById("codeBadge").textContent = codeLabel;

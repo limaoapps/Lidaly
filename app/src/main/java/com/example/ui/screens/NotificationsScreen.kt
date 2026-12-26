@@ -336,6 +336,7 @@ fun NotificationsScreen(
                     isUnread = isUnread,
                     onClick = {
                         onMarkRead(notification.id)
+                        onNavigate(notification.target)
                     },
                 )
             }

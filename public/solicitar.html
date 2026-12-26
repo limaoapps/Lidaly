@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Solicitar Orçamento • Lidaly</title>
+  <style>
+    :root {
+      --navy: #0F3D75;
+      --emerald: #0E9F6E;
+      --emerald-dark: #066343;
+      --bg: #F4F7FB;
+      --surface: #FFFFFF;
+      --text: #102033;
+      --muted: #5A6B82;
+      --border: #D9E2EC;
+      --danger: #C62828;
+      --danger-bg: #FDECEA;
+      --wa: #16A34A;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 560px; margin: 0 auto; }
+    .card {
+      background: var(--surface);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 10px rgba(15, 61, 117, 0.06);
+    }
+    .hero { background: var(--navy); color: #fff; }
+    .hero h1 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; }
+    .hero p { margin: 0; color: #D7E5F8; font-size: 14px; line-height: 1.4; }
+    .hero-address { margin-top: 8px; font-size: 12px; color: #BDD2EE; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--emerald);
+      color: #fff;
+      margin-bottom: 10px;
+    }
+    .section-title { margin: 0 0 4px; font-size: 17px; color: var(--navy); }
+    .section-sub { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .label {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-top: 12px;
+      letter-spacing: 0.3px;
+    }
+    .field-input, .textarea {
+      width: 100%;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 15px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      margin-top: 6px;
+    }
+    .field-input { min-height: 48px; }
+    .textarea { min-height: 112px; resize: vertical; line-height: 1.45; }
+    .field-input:focus, .textarea:focus { border-color: var(--navy); }
+    .photo-picker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 48px;
+      border: 1.5px dashed var(--navy);
+      border-radius: 12px;
+      color: var(--navy);
+      background: #F0F6FC;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      margin-top: 6px;
+      padding: 10px;
+    }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .photo-thumb {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photo-remove {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 28px;
+      height: 28px;
+      min-height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(16, 32, 51, 0.82);
+      color: #fff;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    button, .btn-link {
+      border: none;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 50px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .btn-submit { background: var(--emerald); color: #fff; margin-top: 18px; }
+    .btn-submit:disabled { background: #94A3B8; cursor: not-allowed; }
+    .btn-wa { background: var(--wa); color: #fff; margin-top: 12px; }
+    .btn-secondary {
+      background: #fff;
+      color: var(--navy);
+      border: 1.5px solid var(--border);
+      margin-top: 10px;
+    }
+    .error-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .success-banner {
+      padding: 20px;
+      border-radius: 14px;
+      background: #E3F7EF;
+      color: var(--emerald-dark);
+      text-align: center;
+    }
+    .success-banner h2 { margin: 0 0 6px; font-size: 20px; }
+    .success-banner p { margin: 0; font-size: 14px; line-height: 1.45; }
+    .summary-box {
+      margin-top: 14px;
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .summary-row { padding: 4px 0; border-bottom: 1px solid var(--border); }
+    .summary-row:last-child { border-bottom: none; }
+    .summary-row strong { color: var(--navy); }
+    .divider { height: 1px; background: var(--border); margin: 16px 0 6px; }
+    .hp-field {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      opacity: 0;
+    }
+    .footer-note {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin: 14px 0 24px;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="loadingCard" class="card" style="text-align:center;">
+      Carregando página de orçamento...
+    </div>
+
+    <div id="errorCard" class="card hidden" style="text-align:center;">
+      <h2 style="margin:0 0 8px;color:var(--danger);font-size:19px;">Página não encontrada</h2>
+      <p id="fatalErrorText" style="margin:0;color:var(--muted);font-size:14px;line-height:1.45;"></p>
+    </div>
+
+    <div id="mainContent" class="hidden">
+      <div class="card hero">
+        <div class="badge">Pedido de Orçamento • Sem Senha</div>
+        <h1 id="bizName">Lidaly</h1>
+        <p id="bizTrade"></p>
+        <div id="bizAddress" class="hero-address hidden"></div>
+      </div>
+
+      <form id="requestForm" class="card" novalidate>
+        <h2 class="section-title">Conte o que você precisa</h2>
+        <p class="section-sub">Preencha seus dados e descreva o problema. Seu pedido cai direto para o profissional analisar e enviar a proposta com link exclusivo.</p>
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="reqWebsite">Website</label>
+          <input id="reqWebsite" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <label class="label" for="reqName">Seu nome completo *</label>
+        <input id="reqName" class="field-input" type="text" maxlength="120" placeholder="Ex: Maria da Silva" autocomplete="name" required />
+
+        <label class="label" for="reqPhone">Seu WhatsApp / Telefone *</label>
+        <input id="reqPhone" class="field-input" type="tel" inputmode="numeric" maxlength="15" placeholder="(00) 00000-0000" autocomplete="tel" required />
+
+        <label class="label" for="reqAddress">Endereço / Bairro (opcional)</label>
+        <input id="reqAddress" class="field-input" type="text" maxlength="300" placeholder="Ex: Rua das Flores, 120 - Centro" autocomplete="street-address" />
+
+        <div class="divider"></div>
+
+        <label class="label" for="reqTitle">Título do problema *</label>
+        <input id="reqTitle" class="field-input" type="text" maxlength="120" placeholder="Ex: Disjuntor desarmando na cozinha" required />
+
+        <label class="label" for="reqSector">Setor *</label>
+        <select id="reqSector" class="field-input" required></select>
+
+        <label class="label" for="reqDesc">Descrição do problema *</label>
+        <textarea id="reqDesc" class="textarea" maxlength="1500" placeholder="Explique os detalhes do serviço que precisa, urgência ou observações importantes..." required></textarea>
+
+        <label class="label" for="reqPhotosInput">Fotos (opcional — máx. 4)</label>
+        <label class="photo-picker" for="reqPhotosInput">+ Adicionar fotos do local ou problema</label>
+        <input id="reqPhotosInput" type="file" accept="image/*" multiple class="hidden" />
+        <div id="reqPhotoGrid" class="photo-grid"></div>
+        <div id="reqPhotoStatus" class="hint"></div>
+
+        <div id="formError" class="error-box hidden"></div>
+
+        <button type="submit" id="btnSubmit" class="btn-submit">Enviar pedido de orçamento</button>
+      </form>
+
+      <div id="successCard" class="card hidden">
+        <div class="success-banner">
+          <h2>Pedido enviado!</h2>
+          <p>Sua solicitação foi recebida pelo profissional. Em breve você receberá a proposta com seu link exclusivo e senha.</p>
+        </div>
+
+        <div class="summary-box">
+          <div class="summary-row"><strong>Protocolo:</strong> <span id="sumProtocol"></span></div>
+          <div class="summary-row"><strong>Nome:</strong> <span id="sumName"></span></div>
+          <div class="summary-row"><strong>WhatsApp:</strong> <span id="sumPhone"></span></div>
+          <div class="summary-row"><strong>Setor:</strong> <span id="sumSector"></span></div>
+          <div class="summary-row"><strong>Título:</strong> <span id="sumTitle"></span></div>
+          <div class="summary-row" id="sumPhotosRow"><strong>Fotos anexadas:</strong> <span id="sumPhotos"></span></div>
+        </div>
+
+        <a id="btnWhatsApp" class="btn-link btn-wa hidden" target="_blank" rel="noopener noreferrer">
+          Falar no WhatsApp agora
+        </a>
+        <button type="button" id="btnNewRequest" class="btn-secondary">Enviar outro pedido</button>
+      </div>
+
+      <div class="footer-note">Atendimento facilitado • Seus dados são enviados diretamente ao profissional</div>
+    </div>
+  </div>
+
+  <script>
+    const PROJECT_ID = "gen-lang-client-0704550382";
+    const DATABASE_ID = "ai-studio-android-autnomop-e56eb805-e948-4293-81a1-68616b1abab3";
+    const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+    const MAX_PHOTOS = 4;
+    const MAX_PHOTO_DATAURL_LEN = 290000;
+    const DEFAULT_SECTORS = [
+      "Elétrica", "Hidráulica", "Pintura", "Mecânica", "Alvenaria",
+      "Refrigeração", "Instalação", "Manutenção", "Montagem de Móveis",
+      "Serralheria", "Vidraçaria", "Marcenaria", "Outros Serviços"
+    ];
+
+    const params = new URLSearchParams(window.location.search);
+    const slug = (params.get("empresa") || "").trim();
+
+    let businessProfile = null;
+    let selectedPhotos = [];
+
+    function onlyDigits(str) {
+      return (str || "").replace(/\D/g, "");
+    }
+
+    function formatPhoneMask(raw) {
+      const d = onlyDigits(raw).slice(0, 11);
+      if (d.length === 0) return "";
+      if (d.length <= 2) return `(${d}`;
+      if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+      if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+      return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+    }
+
+    function formatNowBrLabel() {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const yyyy = now.getFullYear();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const min = String(now.getMinutes()).padStart(2, "0");
+      return `${dd}/${mm}/${yyyy} às ${hh}:${min}`;
+    }
+
+    function generateRequestId() {
+      const randBytes = new Uint8Array(6);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(randBytes);
+      } else {
+        for (let i = 0; i < randBytes.length; i++) randBytes[i] = Math.floor(Math.random() * 256);
+      }
+      const hex = Array.from(randBytes, b => b.toString(16).padStart(2, "0")).join("");
+      return `pr_${Date.now()}_${hex}`;
+    }
+
+    function readFirestoreString(fields, key) {
+      return (fields && fields[key] && typeof fields[key].stringValue === "string")
+        ? fields[key].stringValue
+        : "";
+    }
+
+    function readFirestoreStringArray(fields, key) {
+      const arr = fields && fields[key] && fields[key].arrayValue && fields[key].arrayValue.values;
+      if (!Array.isArray(arr)) return [];
+      return arr.map(v => (v && typeof v.stringValue === "string" ? v.stringValue : "")).filter(Boolean);
+    }
+
+    function showFatalError(msg) {
+      document.getElementById("loadingCard").classList.add("hidden");
+      document.getElementById("mainContent").classList.add("hidden");
+      document.getElementById("fatalErrorText").textContent = msg;
+      document.getElementById("errorCard").classList.remove("hidden");
+    }
+
+    function showFormError(msg) {
+      const el = document.getElementById("formError");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    function hideFormError() {
+      document.getElementById("formError").classList.add("hidden");
+    }
+
+    function populateSectors(sectors) {
+      const select = document.getElementById("reqSector");
+      select.innerHTML = "";
+      const list = (Array.isArray(sectors) && sectors.length > 0) ? sectors : DEFAULT_SECTORS;
+      list.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        select.appendChild(opt);
+      });
+    }
+
+    function compressImageToJpegDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Erro ao ler a imagem."));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Arquivo de imagem inválido."));
+          img.onload = () => {
+            const tryEncode = (maxSide, quality) => {
+              let w = img.width;
+              let h = img.height;
+              if (Math.max(w, h) > maxSide) {
+                if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+                else { w = Math.round((w * maxSide) / h); h = maxSide; }
+              }
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.max(1, w);
+              canvas.height = Math.max(1, h);
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              return canvas.toDataURL("image/jpeg", quality);
+            };
+            let url = tryEncode(800, 0.62);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) url = tryEncode(640, 0.5);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) url = tryEncode(500, 0.42);
+            if (url.length > MAX_PHOTO_DATAURL_LEN) {
+              reject(new Error("Uma das fotos ficou muito grande. Tente outra imagem."));
+            } else {
+              resolve(url);
+            }
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderPhotos() {
+      const grid = document.getElementById("reqPhotoGrid");
+      const statusEl = document.getElementById("reqPhotoStatus");
+      grid.innerHTML = "";
+      selectedPhotos.forEach((dataUrl, idx) => {
+        const wrap = document.createElement("div");
+        wrap.className = "photo-thumb";
+        const img = document.createElement("img");
+        img.src = dataUrl;
+        img.alt = `Foto ${idx + 1}`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "photo-remove";
+        rm.textContent = "×";
+        rm.setAttribute("aria-label", `Remover foto ${idx + 1}`);
+        rm.onclick = () => {
+          selectedPhotos.splice(idx, 1);
+          renderPhotos();
+        };
+        wrap.appendChild(img);
+        wrap.appendChild(rm);
+        grid.appendChild(wrap);
+      });
+      statusEl.textContent = selectedPhotos.length > 0
+        ? `${selectedPhotos.length} de ${MAX_PHOTOS} foto(s) pronta(s) para envio.`
+        : `Você pode anexar até ${MAX_PHOTOS} fotos (opcional).`;
+    }
+
+    function showConfirmation(protocolId, data) {
+      document.getElementById("requestForm").classList.add("hidden");
+      document.getElementById("sumProtocol").textContent = protocolId.slice(0, 12).toUpperCase();
+      document.getElementById("sumName").textContent = data.clientName;
+      document.getElementById("sumPhone").textContent = data.clientPhone;
+      document.getElementById("sumSector").textContent = data.sector;
+      document.getElementById("sumTitle").textContent = data.title;
+      document.getElementById("sumPhotos").textContent = `${data.photoCount} foto(s)`;
+
+      const waDigits = onlyDigits(businessProfile.businessPhone);
+      const waBtn = document.getElementById("btnWhatsApp");
+      if (waDigits.length >= 10) {
+        const fullDigits = waDigits.startsWith("55") ? waDigits : `55${waDigits}`;
+        const msg = `Olá! Acabei de enviar um pedido de orçamento pelo link público.\n\n*Protocolo:* ${protocolId.slice(0, 12).toUpperCase()}\n*Nome:* ${data.clientName}\n*Setor:* ${data.sector}\n*Problema:* ${data.title}`;
+        waBtn.href = `https://wa.me/${fullDigits}?text=${encodeURIComponent(msg)}`;
+        waBtn.classList.remove("hidden");
+      } else {
+        waBtn.classList.add("hidden");
+      }
+
+      document.getElementById("successCard").classList.remove("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function init() {
+      if (!slug || slug.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(slug)) {
+        showFatalError("Este link de orçamento está incompleto ou inválido. Peça o link atualizado diretamente ao profissional.");
+        return;
+      }
+
+      try {
+        const res = await fetch(`${BASE_URL}/publicProfiles/${encodeURIComponent(slug)}?t=${Date.now()}`, {
+          cache: "no-store"
+        });
+        if (!res.ok) {
+          showFatalError("Não encontramos uma empresa ativa para este link. Confirme o endereço com o profissional.");
+          return;
+        }
+        const doc = await res.json();
+        const f = doc.fields || {};
+        businessProfile = {
+          ownerUid: readFirestoreString(f, "ownerUid"),
+          businessName: readFirestoreString(f, "businessName") || "Profissional",
+          businessTrade: readFirestoreString(f, "businessTrade"),
+          businessPhone: readFirestoreString(f, "businessPhone"),
+          businessAddress: readFirestoreString(f, "businessAddress"),
+          businessSectors: readFirestoreStringArray(f, "businessSectors"),
+        };
+
+        if (!businessProfile.ownerUid) {
+          showFatalError("Esta página ainda não foi configurada corretamente pelo profissional.");
+          return;
+        }
+
+        document.title = `Solicitar Orçamento • ${businessProfile.businessName}`;
+        document.getElementById("bizName").textContent = businessProfile.businessName;
+        const tradeEl = document.getElementById("bizTrade");
+        tradeEl.textContent = businessProfile.businessTrade || "Envie os detalhes do serviço para receber sua proposta.";
+        const addrEl = document.getElementById("bizAddress");
+        if (businessProfile.businessAddress) {
+          addrEl.textContent = businessProfile.businessAddress;
+          addrEl.classList.remove("hidden");
+        } else {
+          addrEl.classList.add("hidden");
+        }
+
+        populateSectors(businessProfile.businessSectors);
+        renderPhotos();
+
+        document.getElementById("loadingCard").classList.add("hidden");
+        document.getElementById("mainContent").classList.remove("hidden");
+      } catch (err) {
+        showFatalError("Erro de conexão ao carregar a página. Verifique sua internet e tente novamente.");
+      }
+    }
+
+    document.getElementById("reqPhone").addEventListener("input", (e) => {
+      e.target.value = formatPhoneMask(e.target.value);
+    });
+
+    document.getElementById("reqPhotosInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (!files.length) return;
+      hideFormError();
+      const statusEl = document.getElementById("reqPhotoStatus");
+      const remaining = MAX_PHOTOS - selectedPhotos.length;
+      if (remaining <= 0) {
+        showFormError(`Limite máximo de ${MAX_PHOTOS} fotos atingido.`);
+        return;
+      }
+      statusEl.textContent = "Otimizando fotos...";
+      for (const file of files.slice(0, remaining)) {
+        try {
+          const dataUrl = await compressImageToJpegDataUrl(file);
+          selectedPhotos.push(dataUrl);
+        } catch (ex) {
+          showFormError(ex.message || "Não foi possível processar uma das imagens.");
+        }
+      }
+      renderPhotos();
+    });
+
+    document.getElementById("requestForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideFormError();
+
+      const clientName = document.getElementById("reqName").value.trim();
+      const rawPhone = document.getElementById("reqPhone").value.trim();
+      const phoneDigits = onlyDigits(rawPhone);
+      const clientPhone = formatPhoneMask(phoneDigits);
+      const clientAddress = document.getElementById("reqAddress").value.trim();
+      const title = document.getElementById("reqTitle").value.trim();
+      const sector = document.getElementById("reqSector").value.trim();
+      const description = document.getElementById("reqDesc").value.trim();
+      const honeypot = document.getElementById("reqWebsite").value.trim();
+
+      if (clientName.length < 2) {
+        showFormError("Informe seu nome completo.");
+        document.getElementById("reqName").focus();
+        return;
+      }
+      if (phoneDigits.length < 10) {
+        showFormError("Informe seu WhatsApp / Telefone com DDD.");
+        document.getElementById("reqPhone").focus();
+        return;
+      }
+      if (title.length < 3) {
+        showFormError("Escreva um título curto para o problema (mín. 3 caracteres).");
+        document.getElementById("reqTitle").focus();
+        return;
+      }
+      if (!sector) {
+        showFormError("Selecione o setor do serviço.");
+        return;
+      }
+      if (description.length < 3) {
+        showFormError("Descreva o problema com pelo menos 3 caracteres.");
+        document.getElementById("reqDesc").focus();
+        return;
+      }
+
+      // Honeypot check: pretend success without writing to Firestore
+      if (honeypot.length > 0) {
+        showConfirmation(generateRequestId(), {
+          clientName, clientPhone, sector, title, photoCount: selectedPhotos.length
+        });
+        return;
+      }
+
+      const btn = document.getElementById("btnSubmit");
+      btn.disabled = true;
+      btn.textContent = "Enviando pedido...";
+
+      const requestId = generateRequestId();
+      const createdAtLabel = formatNowBrLabel();
+      const parentDocName = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/publicQuoteRequests/${requestId}`;
+
+      const writes = [{
+        update: {
+          name: parentDocName,
+          fields: {
+            ownerUid: { stringValue: businessProfile.ownerUid },
+            publicSlug: { stringValue: slug },
+            clientName: { stringValue: clientName },
+            clientPhone: { stringValue: clientPhone },
+            clientAddress: { stringValue: clientAddress },
+            title: { stringValue: title },
+            sector: { stringValue: sector },
+            description: { stringValue: description },
+            photoCount: { integerValue: String(selectedPhotos.length) },
+            status: { stringValue: "OPEN" },
+            createdAtLabel: { stringValue: createdAtLabel },
+          },
+        },
+        updateTransforms: [
+          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" },
+        ],
+      }];
+
+      selectedPhotos.forEach((dataUrl, idx) => {
+        writes.push({
+          update: {
+            name: `${parentDocName}/photos/${idx}`,
+            fields: {
+              requestId: { stringValue: requestId },
+              dataUrl: { stringValue: dataUrl },
+            },
+          },
+          updateTransforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+          ],
+        });
+      });
+
+      try {
+        const res = await fetch(`${BASE_URL}:commit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ writes }),
+        });
+        if (!res.ok) {
+          throw new Error("Não foi possível enviar seu pedido agora. Tente novamente em instantes.");
+        }
+        showConfirmation(requestId, {
+          clientName,
+          clientPhone,
+          sector,
+          title,
+          photoCount: selectedPhotos.length,
+        });
+      } catch (err) {
+        showFormError(err.message || "Falha ao enviar o pedido. Verifique sua conexão.");
+        btn.disabled = false;
+        btn.textContent = "Enviar pedido de orçamento";
+      }
+    });
+
+    document.getElementById("btnNewRequest").addEventListener("click", () => {
+      document.getElementById("requestForm").reset();
+      selectedPhotos = [];
+      renderPhotos();
+      hideFormError();
+      const btn = document.getElementById("btnSubmit");
+      btn.disabled = false;
+      btn.textContent = "Enviar pedido de orçamento";
+      document.getElementById("successCard").classList.add("hidden");
+      document.getElementById("requestForm").classList.remove("hidden");
+    });
+
+    init();
+  </script>
+</body>
+</html>

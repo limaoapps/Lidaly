@@ -91,6 +91,9 @@ data class UserProfile(
     val document: String = "",
     val phone: String = "",
     val address: String = "",
+    val sectors: List<String> = emptyList(),
+    val onboardingCompleted: Boolean = false,
+    val publicSlug: String = "",
     val pixKey: String = "",
     val pixKeyType: String = "",
     val plan: String = PlanType.FREE.name,
@@ -315,6 +318,7 @@ data class Quote(
     val accessCode: String? = null,
     val scheduledDate: String? = null,
     val scheduledTime: String? = null,
+    val requestPhotoPaths: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -379,12 +383,22 @@ data class PublicQuote(
     val finalReceiptStatus: String = "",
     val finalReceiptName: String = "",
     val finalReceiptMime: String = "",
+    val businessSectors: List<String> = emptyList(),
+    val quoteRequestStatus: String? = null,
+    val quoteRequestId: String? = null,
+    val quoteRequestTitle: String? = null,
+    val quoteRequestSector: String? = null,
+    val quoteRequestDescription: String? = null,
+    val quoteRequestDate: String? = null,
+    val quoteRequestPhotoCount: Int = 0,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
     val statusEnum: QuoteStatus get() = QuoteStatus.fromRaw(status)
     val displayCode: String get() = "ORC #${quoteNumber.toString().padStart(4, '0')}"
     val hasActiveWarrantyClaim: Boolean
         get() = warrantyClaimStatus == "OPEN" || warrantyClaimStatus == "IN_PROGRESS"
+    val hasOpenQuoteRequest: Boolean
+        get() = quoteRequestStatus == "OPEN"
     val advanceReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(advanceReceiptStatus)
     val finalReceiptEnum: AdvanceReceiptStatus get() = AdvanceReceiptStatus.fromRaw(finalReceiptStatus)
 }
@@ -502,3 +516,25 @@ data class FinanceSummary(
     val netProfit: Double = receivedTotal,
     val expensesInMonth: List<Expense> = emptyList(),
 )
+
+@Keep
+@IgnoreExtraProperties
+data class PublicQuoteRequest(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val publicSlug: String = "",
+    val clientName: String = "",
+    val clientPhone: String = "",
+    val clientAddress: String = "",
+    val title: String = "",
+    val sector: String = "",
+    val description: String = "",
+    val photoCount: Int = 0,
+    val status: String = "OPEN", // OPEN, APPROVED, REJECTED
+    val createdAtLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    val isOpen: Boolean get() = status == "OPEN"
+}
+

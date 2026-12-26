@@ -1054,4 +1054,383 @@ test("Client can pay remaining balance after OS completion via Pix receipt batch
   );
 });
 
+test("UserProfile allows 1 to 3 work sectors and onboardingCompleted, rejects 4 sectors", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ts = nowPast();
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      businessName: "Elétrica Nova",
+      ownerName: "Alice Silva",
+      trade: "Elétrica",
+      document: "",
+      phone: "11999990000",
+      address: "Rua A, 100",
+      plan: "FREE",
+      nextQuoteNumber: 1,
+      nextOsNumber: 1,
+      trialUsed: false,
+      sectors: ["Elétrica", "Hidráulica", "Refrigeração"],
+      onboardingCompleted: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 4 sectors must be rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      sectors: ["Elétrica", "Hidráulica", "Refrigeração", "Pintura"],
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+
+test("Client quote request enforces PIN, businessSectors, max 4 photos, and owner can approve and sync Quote photos", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = nowPast();
+  const pin = "65432";
+  const sampleJpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+
+  await assertSucceeds(
+    aliceDb.collection("publicQuotes").doc("tok_qr1").set({
+      ownerUid: ALICE_UID,
+      quoteId: "quote_qr1",
+      quoteNumber: 21,
+      businessName: "Elétrica Nova",
+      businessTrade: "Elétrica",
+      businessPhone: "(11) 99999-0000",
+      businessSectors: ["Elétrica", "Refrigeração"],
+      clientName: "Carlos Souza",
+      serviceType: "Elétrica",
+      description: "Instalação de tomada",
+      materials: "",
+      materialsTotal: 0,
+      laborValue: 200,
+      travelFee: 0,
+      totalValue: 200,
+      executionTerm: "1 dia",
+      warranty: "90 dias",
+      status: "APPROVED",
+      workOrderStatus: "COMPLETED",
+      workDays: [2, 3, 4, 5, 6, 7, 1],
+      startHour: 8,
+      endHour: 18,
+      slotIntervalMinutes: 60,
+      bookedSlots: [],
+      accessCodeHash: sha256Hex(`tok_qr1:${pin}`),
+      updatedAt: ts,
+    })
+  );
+
+  // Sector outside businessSectors must FAIL
+  await assertFails(
+    anonDb.collection("publicQuotes").doc("tok_qr1").update({
+      quoteRequestStatus: "OPEN",
+      quoteRequestId: "qr_bad_sector",
+      quoteRequestTitle: "Conserto de carro",
+      quoteRequestSector: "Mecânica",
+      quoteRequestDescription: "Motor falhando",
+      quoteRequestDate: "26/12/2026 às 10:00",
+      quoteRequestPhotoCount: 0,
+      accessCodeAttempt: pin,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Wrong PIN must FAIL
+  await assertFails(
+    anonDb.collection("publicQuotes").doc("tok_qr1").update({
+      quoteRequestStatus: "OPEN",
+      quoteRequestId: "qr_bad_pin",
+      quoteRequestTitle: "Curto na tomada",
+      quoteRequestSector: "Elétrica",
+      quoteRequestDescription: "Saiu faísca na cozinha",
+      quoteRequestDate: "26/12/2026 às 10:00",
+      quoteRequestPhotoCount: 0,
+      accessCodeAttempt: "00000",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Valid request with 2 photos in atomic batch SUCCEEDS
+  const tOk = new Date(Date.now() - 80);
+  const bOk = anonDb.batch();
+  const pubRef = anonDb.collection("publicQuotes").doc("tok_qr1");
+  bOk.update(pubRef, {
+    quoteRequestStatus: "OPEN",
+    quoteRequestId: "qr_ok_1",
+    quoteRequestTitle: "Curto na tomada",
+    quoteRequestSector: "Elétrica",
+    quoteRequestDescription: "Tomada da cozinha parou de funcionar após chuva",
+    quoteRequestDate: "26/12/2026 às 10:05",
+    quoteRequestPhotoCount: 2,
+    accessCodeAttempt: pin,
+    updatedAt: tOk,
+  });
+  bOk.set(pubRef.collection("quoteRequestPhotos").doc("0"), {
+    requestId: "qr_ok_1",
+    dataUrl: sampleJpeg,
+    accessCodeAttempt: pin,
+    createdAt: tOk,
+  });
+  bOk.set(pubRef.collection("quoteRequestPhotos").doc("1"), {
+    requestId: "qr_ok_1",
+    dataUrl: sampleJpeg,
+    accessCodeAttempt: pin,
+    createdAt: tOk,
+  });
+  await assertSucceeds(bOk.commit());
+
+  // Photo index 4 (>4 photos) must FAIL
+  await assertFails(
+    anonDb.collection("publicQuotes").doc("tok_qr1").collection("quoteRequestPhotos").doc("4").set({
+      requestId: "qr_ok_1",
+      dataUrl: sampleJpeg,
+      accessCodeAttempt: pin,
+      createdAt: new Date(Date.now() - 60),
+    })
+  );
+
+  // Duplicate OPEN submission must FAIL while status is OPEN
+  await assertFails(
+    anonDb.collection("publicQuotes").doc("tok_qr1").update({
+      quoteRequestStatus: "OPEN",
+      quoteRequestId: "qr_dup",
+      quoteRequestTitle: "Outro problema",
+      quoteRequestSector: "Elétrica",
+      quoteRequestDescription: "Tentando enviar de novo",
+      quoteRequestDate: "26/12/2026 às 10:10",
+      quoteRequestPhotoCount: 0,
+      accessCodeAttempt: pin,
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+
+  // Anonymous users cannot read quoteRequestPhotos
+  await assertFails(
+    anonDb.collection("publicQuotes").doc("tok_qr1").collection("quoteRequestPhotos").doc("0").get()
+  );
+
+  // Owner CAN read photos and approve request
+  await assertSucceeds(
+    aliceDb.collection("publicQuotes").doc("tok_qr1").collection("quoteRequestPhotos").doc("0").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("publicQuotes").doc("tok_qr1").update({
+      quoteRequestStatus: "APPROVED",
+      updatedAt: new Date(Date.now() - 40),
+    })
+  );
+
+  // Owner saves new Quote with synchronized requestPhotoPaths
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("quotes").doc("quote_from_req").set({
+      userId: ALICE_UID,
+      quoteNumber: 22,
+      clientId: "client_1",
+      clientName: "Carlos Souza",
+      clientCpf: "",
+      clientPhone: "(11) 99999-0000",
+      clientAddress: "Rua B, 20",
+      serviceType: "Elétrica",
+      description: "Curto na tomada\n\nTomada da cozinha parou de funcionar após chuva",
+      materials: "",
+      materialsTotal: 0,
+      laborValue: 180,
+      travelFee: 0,
+      totalValue: 180,
+      executionTerm: "1 dia útil",
+      warranty: "90 dias",
+      status: "PENDING",
+      yearMonth: "2026-12",
+      requestPhotoPaths: ["/data/user/0/app/files/quote_requests/p0.jpg", "/data/user/0/app/files/quote_requests/p1.jpg"],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("PublicProfiles allows public get, owner-only write/list, and users profile allows publicSlug", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = nowPast();
+
+  // User profile accepts publicSlug
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      businessName: "Elétrica Nova",
+      ownerName: "Alice Silva",
+      trade: "Elétrica",
+      document: "",
+      phone: "11999990000",
+      address: "Rua A, 100",
+      plan: "FREE",
+      nextQuoteNumber: 1,
+      nextOsNumber: 1,
+      trialUsed: false,
+      sectors: ["Elétrica", "Hidráulica"],
+      onboardingCompleted: true,
+      publicSlug: "emp_alice12345",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner creates publicProfile
+  await assertSucceeds(
+    aliceDb.collection("publicProfiles").doc("emp_alice12345").set({
+      ownerUid: ALICE_UID,
+      businessName: "Elétrica Nova",
+      businessTrade: "Elétrica",
+      businessPhone: "(11) 99999-0000",
+      businessAddress: "Rua A, 100",
+      businessSectors: ["Elétrica", "Hidráulica"],
+      updatedAt: ts,
+    })
+  );
+
+  // Anyone can read single publicProfile by slug, but cannot list all
+  await assertSucceeds(anonDb.collection("publicProfiles").doc("emp_alice12345").get());
+  await assertFails(anonDb.collection("publicProfiles").get());
+  await assertFails(bobDb.collection("publicProfiles").where("ownerUid", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("publicProfiles").where("ownerUid", "==", ALICE_UID).get());
+
+  // Non-owner cannot overwrite or delete
+  await assertFails(
+    bobDb.collection("publicProfiles").doc("emp_alice12345").update({
+      businessName: "Hack",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(bobDb.collection("publicProfiles").doc("emp_alice12345").delete());
+
+  // Owner can update and delete
+  await assertSucceeds(
+    aliceDb.collection("publicProfiles").doc("emp_alice12345").update({
+      businessTrade: "Elétrica e Hidráulica",
+      updatedAt: new Date(Date.now() - 90),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("publicProfiles").doc("emp_alice12345").delete());
+});
+
+test("PublicQuoteRequests allows open valid submit with photos, enforces sectors/ownerUid, and restricts reads to owner", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const ts = nowPast();
+  const sampleJpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+
+  await assertSucceeds(
+    aliceDb.collection("publicProfiles").doc("emp_open12345").set({
+      ownerUid: ALICE_UID,
+      businessName: "Elétrica Nova",
+      businessTrade: "Elétrica",
+      businessPhone: "(11) 99999-0000",
+      businessAddress: "Rua A, 100",
+      businessSectors: ["Elétrica", "Refrigeração"],
+      updatedAt: ts,
+    })
+  );
+
+  // Invalid sector must FAIL
+  await assertFails(
+    anonDb.collection("publicQuoteRequests").doc("pr_bad_sector").set({
+      ownerUid: ALICE_UID,
+      publicSlug: "emp_open12345",
+      clientName: "João Pedro",
+      clientPhone: "(11) 98888-7777",
+      clientAddress: "Rua B, 50",
+      title: "Revisão de freios",
+      sector: "Mecânica",
+      description: "Barulho ao frear",
+      photoCount: 0,
+      status: "OPEN",
+      createdAtLabel: "26/12/2026 às 10:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Spoofed ownerUid must FAIL
+  await assertFails(
+    anonDb.collection("publicQuoteRequests").doc("pr_spoof_owner").set({
+      ownerUid: BOB_UID,
+      publicSlug: "emp_open12345",
+      clientName: "João Pedro",
+      clientPhone: "(11) 98888-7777",
+      clientAddress: "",
+      title: "Curto na tomada",
+      sector: "Elétrica",
+      description: "Tomada queimada",
+      photoCount: 0,
+      status: "OPEN",
+      createdAtLabel: "26/12/2026 às 10:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid atomic submit with 2 photos SUCCEEDS without any auth or PIN
+  const reqRef = anonDb.collection("publicQuoteRequests").doc("pr_ok_100");
+  const batch = anonDb.batch();
+  const tOk = new Date(Date.now() - 80);
+  batch.set(reqRef, {
+    ownerUid: ALICE_UID,
+    publicSlug: "emp_open12345",
+    clientName: "Maria Oliveira",
+    clientPhone: "(11) 98765-4321",
+    clientAddress: "Av. Central, 200",
+    title: "Disjuntor desarmando",
+    sector: "Elétrica",
+    description: "Desarma toda vez que liga o chuveiro",
+    photoCount: 2,
+    status: "OPEN",
+    createdAtLabel: "26/12/2026 às 10:05",
+    createdAt: tOk,
+    updatedAt: tOk,
+  });
+  batch.set(reqRef.collection("photos").doc("0"), {
+    requestId: "pr_ok_100",
+    dataUrl: sampleJpeg,
+    createdAt: tOk,
+  });
+  batch.set(reqRef.collection("photos").doc("1"), {
+    requestId: "pr_ok_100",
+    dataUrl: sampleJpeg,
+    createdAt: tOk,
+  });
+  await assertSucceeds(batch.commit());
+
+  // Photo index 4 (>4) must FAIL
+  await assertFails(
+    anonDb.collection("publicQuoteRequests").doc("pr_ok_100").collection("photos").doc("4").set({
+      requestId: "pr_ok_100",
+      dataUrl: sampleJpeg,
+      createdAt: new Date(Date.now() - 60),
+    })
+  );
+
+  // Anon and Bob CANNOT read/list requests or photos
+  await assertFails(anonDb.collection("publicQuoteRequests").doc("pr_ok_100").get());
+  await assertFails(anonDb.collection("publicQuoteRequests").get());
+  await assertFails(anonDb.collection("publicQuoteRequests").doc("pr_ok_100").collection("photos").doc("0").get());
+  await assertFails(bobDb.collection("publicQuoteRequests").where("ownerUid", "==", ALICE_UID).get());
+
+  // Owner CAN list, read request & photo, and update status to APPROVED
+  await assertSucceeds(aliceDb.collection("publicQuoteRequests").where("ownerUid", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("publicQuoteRequests").doc("pr_ok_100").get());
+  await assertSucceeds(aliceDb.collection("publicQuoteRequests").doc("pr_ok_100").collection("photos").doc("0").get());
+  await assertSucceeds(
+    aliceDb.collection("publicQuoteRequests").doc("pr_ok_100").update({
+      status: "APPROVED",
+      updatedAt: new Date(Date.now() - 40),
+    })
+  );
+});
 

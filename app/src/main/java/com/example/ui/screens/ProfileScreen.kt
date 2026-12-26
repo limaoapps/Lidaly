@@ -22,11 +22,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,11 +102,13 @@ fun ProfileScreen(
         pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
+        sectors: List<String>,
     ) -> Unit,
     onOpenProUpgrade: () -> Unit,
     onSwitchToFree: () -> Unit,
     onSignOut: () -> Unit,
     onMessage: (String) -> Unit,
+    publicIntakeUrl: String = "",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -118,6 +129,11 @@ fun ProfileScreen(
     }
     var logoPath by remember(profile.userId, profile.logoPath) { mutableStateOf(profile.logoPath) }
     var tradeExpanded by remember { mutableStateOf(false) }
+    val selectedSectors = remember(profile.userId, profile.sectors) {
+        mutableStateListOf<String>().apply {
+            addAll(profile.sectors.distinct().take(3))
+        }
+    }
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -291,6 +307,7 @@ fun ProfileScreen(
                     "Chave Pix nos PDFs e cobrança rápida no WhatsApp",
                     "Financeiro completo com despesas e lucro líquido",
                     "Duplicar orçamentos, follow-up e retorno recorrente",
+                    "Backup e restauração automática no Google Drive",
                     "Avisos na barra do celular com app fechado",
                 ).forEach { feat ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,6 +371,188 @@ fun ProfileScreen(
                             tradeExpanded = false
                         },
                     )
+                }
+            }
+        }
+
+        // Work Sectors Selector (1 to 3 max)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Setores de atuação (até 3)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Filtra os serviços nos orçamentos e no formulário do cliente.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selectedSectors.isEmpty()) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            EmeraldSecondary.copy(alpha = 0.16f)
+                        },
+                    ) {
+                        Text(
+                            text = "${selectedSectors.size}/3",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selectedSectors.isEmpty()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                EmeraldSecondary
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BrazilUtils.commonServiceTypes.forEach { sector ->
+                        val isSelected = sector in selectedSectors
+                        androidx.compose.material3.FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                if (isSelected) {
+                                    selectedSectors.remove(sector)
+                                } else if (selectedSectors.size < 3) {
+                                    selectedSectors.add(sector)
+                                } else {
+                                    onMessage("Você pode escolher no máximo 3 setores de atuação.")
+                                }
+                            },
+                            label = { Text(sector) },
+                            leadingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
+                            modifier = Modifier.testTag(
+                                "profile_sector_${sector.lowercase().replace(" ", "_")}"
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (publicIntakeUrl.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = EmeraldSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Link público da sua empresa",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = "Compartilhe no WhatsApp ou Instagram para clientes pedirem orçamento sem senha. Os pedidos chegam direto no app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = publicIntakeUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Link de orçamento", publicIntakeUrl))
+                                onMessage("Link público copiado!")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("profile_copy_public_link_button"),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copiar link", maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                val biz = profile.businessName.ifBlank { profile.ownerName.ifBlank { "nossa empresa" } }
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Precisa de um orçamento de $biz? Preencha rapidinho por este link (sem senha):\n$publicIntakeUrl"
+                                    )
+                                }
+                                AppLockGuard.allowExternalLaunch()
+                                context.startActivity(Intent.createChooser(sendIntent, "Compartilhar link público"))
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldSecondary,
+                                contentColor = Color.White,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("profile_share_public_link_button"),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Compartilhar", maxLines = 1)
+                        }
+                    }
                 }
             }
         }
@@ -497,6 +696,7 @@ fun ProfileScreen(
                     if (pixKey.isBlank()) "" else pixKeyType,
                     profile.planType,
                     logoPath,
+                    selectedSectors.toList(),
                 )
             },
             enabled = !isBusy,

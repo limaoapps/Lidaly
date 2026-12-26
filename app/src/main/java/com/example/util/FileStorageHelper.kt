@@ -151,6 +151,28 @@ object FileStorageHelper {
         }
     }
 
+    suspend fun saveDataUrlImageToPrivateStorage(
+        context: Context,
+        dataUrl: String,
+        subDir: String,
+        uniqueKey: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val commaIdx = dataUrl.indexOf(',')
+            require(dataUrl.startsWith("data:image/") && commaIdx > 10) { "Imagem inválida." }
+            val base64Body = dataUrl.substring(commaIdx + 1)
+            val decoded = android.util.Base64.decode(base64Body, android.util.Base64.DEFAULT)
+            require(decoded.isNotEmpty()) { "Arquivo de imagem vazio." }
+            val dir = File(context.filesDir, subDir).apply { mkdirs() }
+            val safeKey = uniqueKey.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { UUID.randomUUID().toString() }
+            val outFile = File(dir, "req_${safeKey}_${UUID.randomUUID()}.jpg")
+            FileOutputStream(outFile).use { it.write(decoded) }
+            Result.success(outFile.absolutePath)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Decodes a captured camera photo (respecting EXIF orientation), scales it down cleanly
      * if oversized, stamps the bottom corner with [timestampText] (e.g. "20-12-2026 - Dom • 14:35"),

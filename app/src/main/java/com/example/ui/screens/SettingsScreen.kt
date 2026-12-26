@@ -18,28 +18,37 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.AutoDelete
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,15 +68,31 @@ import com.example.data.ThemeMode
 import com.example.ui.components.appTextFieldColors
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.NavyPrimary
+import com.example.ui.theme.ProGold
 import com.example.util.BrazilUtils
+import com.example.util.GoogleDriveBackupManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     userEmail: String?,
+    isPro: Boolean = false,
+    isDriveBusy: Boolean = false,
+    isCleanupBusy: Boolean = false,
+    driveStatusMessage: String? = null,
+    localMediaSizeBytes: Long = 0L,
+    localMediaFilesCount: Int = 0,
     onOpenProfile: () -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
+    onToggleAutoDriveBackup: (Boolean) -> Unit = {},
+    onBackupToDrive: () -> Unit = {},
+    onRestoreFromDrive: () -> Unit = {},
+    onCleanupCloudNow: () -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
     onSave: (AppSettings) -> Unit,
 ) {
     var themeMode by remember(settings.themeMode) { mutableStateOf(settings.themeMode) }
@@ -95,6 +120,7 @@ fun SettingsScreen(
     var newAccessPin by remember { mutableStateOf("") }
     var confirmAccessPin by remember { mutableStateOf("") }
     var accessPinError by remember { mutableStateOf<String?>(null) }
+    var showRestoreConfirmDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -618,35 +644,269 @@ fun SettingsScreen(
             }
         }
 
-        // Cloud backup status
+        // Google Drive backup (Pro), restore, and automatic cloud cleanup card
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_drive_backup_card"),
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    Icons.Rounded.CloudDone,
-                    contentDescription = null,
-                    tint = EmeraldSecondary,
-                    modifier = Modifier.size(28.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudDone,
+                            contentDescription = null,
+                            tint = EmeraldSecondary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Backup no Google Drive",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = userEmail?.takeIf { it.isNotBlank() }
+                                    ?.let { "Conta: $it" }
+                                    ?: "Vinculado à sua conta Google",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isPro) MaterialTheme.colorScheme.secondaryContainer else ProGold,
+                        modifier = if (!isPro) {
+                            Modifier.clickable { onOpenProUpgrade() }
+                        } else Modifier,
+                    ) {
+                        Text(
+                            text = if (isPro) "PRO ATIVO" else "PRO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPro) EmeraldSecondary else Color(0xFF422006),
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Clientes, orçamentos, catálogo, visitas, agenda e OS já ficam sincronizados na nuvem. O backup no Google Drive guarda suas fotos, comprovantes, assinaturas e logo na pasta oculta do app (igual ao WhatsApp) para restaurar se trocar de celular.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.width(12.dp))
-                Column {
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val lastBackupText = if (settings.lastDriveBackupAtMillis > 0L) {
+                            val formatted = formatTimestampPtBr(settings.lastDriveBackupAtMillis)
+                            val sizeStr = GoogleDriveBackupManager.formatBytes(settings.lastDriveBackupSizeBytes)
+                            "Último backup: $formatted • ${settings.lastDriveBackupFilesCount} arq. ($sizeStr)"
+                        } else {
+                            "Nenhum backup de fotos/comprovantes feito neste aparelho ainda."
+                        }
+                        Text(
+                            text = lastBackupText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (settings.lastDriveBackupEmail.isNotBlank()) {
+                            Text(
+                                text = "Salvo em: ${settings.lastDriveBackupEmail}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "Arquivos locais prontos: $localMediaFilesCount arquivo(s) (${GoogleDriveBackupManager.formatBytes(localMediaSizeBytes)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                driveStatusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
                     Text(
-                        text = "Backup em nuvem ativo",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "Clientes, orçamentos, catálogo, visitas, agenda e OS sincronizados${userEmail?.let { " em $it" }.orEmpty()}.",
+                        text = msg,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Backup automático no Google Drive",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (isPro) {
+                                "Atualiza o backup automaticamente uma vez por dia ao abrir o app."
+                            } else {
+                                "Disponível no Lidaly Pro (R$ 29,90/mês)."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = isPro && settings.autoDriveBackupEnabled,
+                        onCheckedChange = { enabled ->
+                            if (isPro) {
+                                onToggleAutoDriveBackup(enabled)
+                            } else {
+                                onOpenProUpgrade()
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = EmeraldSecondary,
+                        ),
+                        modifier = Modifier.testTag("settings_auto_drive_backup_switch"),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            if (isPro) onBackupToDrive() else onOpenProUpgrade()
+                        },
+                        enabled = !isDriveBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldSecondary,
+                            contentColor = Color.White,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_drive_backup_button"),
+                    ) {
+                        if (isDriveBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isPro) "Fazer backup" else "Ativar Pro",
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (isPro) showRestoreConfirmDialog = true else onOpenProUpgrade()
+                        },
+                        enabled = !isDriveBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_drive_restore_button"),
+                    ) {
+                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restaurar", maxLines = 1)
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Automatic cloud cleanup subsection (available for Free & Pro)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoDelete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Limpeza automática da nuvem",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Fotos e comprovantes temporários são removidos da nuvem após download ou resolução.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (settings.lastCloudCleanupAtMillis > 0L) {
+                                Text(
+                                    text = "Última limpeza: ${formatTimestampPtBr(settings.lastCloudCleanupAtMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onCleanupCloudNow,
+                    enabled = !isCleanupBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_cloud_cleanup_button"),
+                ) {
+                    if (isCleanupBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(Icons.Rounded.AutoDelete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Limpar agora", maxLines = 1)
                 }
             }
         }
@@ -750,4 +1010,53 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(24.dp))
     }
+
+    if (showRestoreConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Restaurar do Google Drive",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Vamos buscar o último backup salvo na pasta oculta do Google Drive da conta ${userEmail.orEmpty().ifBlank { "conectada" }} e restaurar todas as fotos, comprovantes, assinaturas e logo neste aparelho.\n\nOs registros (clientes, orçamentos, OS e financeiro) já sincronizam automaticamente pela sua conta Google.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestoreConfirmDialog = false
+                        onRestoreFromDrive()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldSecondary,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("confirm_drive_restore_button"),
+                ) {
+                    Text("Restaurar agora")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRestoreConfirmDialog = false },
+                    modifier = Modifier.testTag("cancel_drive_restore_button"),
+                ) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+}
+
+private fun formatTimestampPtBr(millis: Long): String {
+    if (millis <= 0L) return ""
+    return runCatching {
+        SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", Locale.forLanguageTag("pt-BR")).format(Date(millis))
+    }.getOrDefault("")
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReportProblem
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Visibility
@@ -87,6 +88,7 @@ fun HomeScreen(
     workOrders: List<WorkOrder>,
     clientsCount: Int,
     activeWarrantyClaimsCount: Int = 0,
+    openQuoteRequestsCount: Int = 0,
     overdueWorkOrders: List<WorkOrder> = emptyList(),
     hideMonetaryValues: Boolean = false,
     onToggleHideMonetaryValues: () -> Unit = {},
@@ -94,6 +96,7 @@ fun HomeScreen(
     onNewQuote: () -> Unit,
     onOpenWorkOrders: () -> Unit,
     onOpenWarrantyClaims: () -> Unit = {},
+    onOpenQuoteRequests: () -> Unit = {},
     onOpenFinance: () -> Unit,
     onOpenPendingQuote: (Quote) -> Unit,
     onOpenWorkOrderDetail: (WorkOrder) -> Unit,
@@ -277,6 +280,78 @@ fun HomeScreen(
                     tag = "home_open_os_button",
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+
+        // Prominent Quote Request Alert card — ONLY visible when at least one client request is OPEN
+        if (openQuoteRequestsCount > 0) {
+            item {
+                val isDarkSurface = MaterialTheme.colorScheme.surface.red < 0.25f
+                val cardBg = if (isDarkSurface) Color(0xFF064E3B) else Color(0xFFECFDF5)
+                val accentColor = if (isDarkSurface) Color(0xFF6EE7B7) else EmeraldSecondary
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardBg,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(width = 2.dp, color = accentColor, shape = RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenQuoteRequests)
+                        .testTag("home_quote_requests_alert_button"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldSecondary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RequestQuote,
+                                contentDescription = "Novo pedido de orçamento",
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Novo pedido de orçamento",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = accentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = if (openQuoteRequestsCount == 1) {
+                                    "1 solicitação aguardando análise • Toque para abrir"
+                                } else {
+                                    "$openQuoteRequestsCount solicitações aguardando • Toque para abrir"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Surface(
+                            color = EmeraldSecondary,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = openQuoteRequestsCount.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 

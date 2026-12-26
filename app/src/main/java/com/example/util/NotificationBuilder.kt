@@ -4,6 +4,7 @@ import com.example.data.Appointment
 import com.example.data.AppointmentStatus
 import com.example.data.PaymentStatus
 import com.example.data.PublicQuote
+import com.example.data.PublicQuoteRequest
 import com.example.data.Quote
 import com.example.data.QuoteStatus
 import com.example.data.TechVisit
@@ -34,6 +35,7 @@ sealed interface NotificationTarget {
     data object OpenSchedule : NotificationTarget
     data object OpenTechVisits : NotificationTarget
     data object OpenWarranties : NotificationTarget
+    data object OpenQuoteRequests : NotificationTarget
     data object OpenFinance : NotificationTarget
 }
 
@@ -59,6 +61,7 @@ object NotificationBuilder {
         techVisits: List<TechVisit>,
         defaultWarranty: String,
         publicQuotes: List<PublicQuote> = emptyList(),
+        publicQuoteRequests: List<PublicQuoteRequest> = emptyList(),
     ): List<AppNotification> {
         val alerts = mutableListOf<AppNotification>()
         val nowCal = Calendar.getInstance(localeBr).apply { timeInMillis = nowMillis }
@@ -385,6 +388,35 @@ object NotificationBuilder {
                     category = NotificationCategory.WARRANTY,
                     target = NotificationTarget.OpenWarranties,
                     sortOrder = -10,
+                )
+            }
+            if (pub.hasOpenQuoteRequest) {
+                val reqTitle = pub.quoteRequestTitle.orEmpty().ifBlank { "Novo pedido de orçamento" }
+                alerts += AppNotification(
+                    id = "quote_request_${pub.id}_${pub.quoteRequestId ?: pub.quoteRequestDate.orEmpty()}",
+                    title = "Novo pedido de orçamento!",
+                    message = "${pub.clientName} (${pub.quoteRequestSector.orEmpty()}): $reqTitle",
+                    meta = "Enviado em ${pub.quoteRequestDate.orEmpty().ifBlank { "hoje" }} • ${pub.quoteRequestPhotoCount} foto(s)",
+                    severity = NotificationSeverity.URGENT,
+                    category = NotificationCategory.QUOTE,
+                    target = NotificationTarget.OpenQuoteRequests,
+                    sortOrder = -15,
+                )
+            }
+        }
+
+        // 6) Standalone open public quote requests (no PIN link)
+        publicQuoteRequests.forEach { req ->
+            if (req.isOpen) {
+                alerts += AppNotification(
+                    id = "public_req_${req.id}",
+                    title = "Novo pedido pelo link público!",
+                    message = "${req.clientName} (${req.sector}): ${req.title}",
+                    meta = "Enviado em ${req.createdAtLabel.ifBlank { "hoje" }} • ${req.photoCount} foto(s)",
+                    severity = NotificationSeverity.URGENT,
+                    category = NotificationCategory.QUOTE,
+                    target = NotificationTarget.OpenQuoteRequests,
+                    sortOrder = -16,
                 )
             }
         }

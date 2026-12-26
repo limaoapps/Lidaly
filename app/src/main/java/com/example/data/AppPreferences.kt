@@ -32,6 +32,13 @@ data class AppSettings(
     val appLockEnabled: Boolean = false,
     val appLockPinHash: String = "",
     val readNotificationIds: Set<String> = emptySet(),
+    val autoDriveBackupEnabled: Boolean = true,
+    val lastDriveBackupAtMillis: Long = 0L,
+    val lastDriveBackupSizeBytes: Long = 0L,
+    val lastDriveBackupFilesCount: Int = 0,
+    val lastDriveBackupEmail: String = "",
+    val lastCloudCleanupAtMillis: Long = 0L,
+    val dismissedRestorePrompt: Boolean = false,
 )
 
 class AppPreferences(context: Context) {
@@ -64,6 +71,13 @@ class AppPreferences(context: Context) {
         appLockEnabled = prefs.getBoolean(KEY_APP_LOCK_ENABLED, false),
         appLockPinHash = prefs.getString(KEY_APP_LOCK_PIN_HASH, "") ?: "",
         readNotificationIds = prefs.getStringSet(KEY_READ_NOTIFICATION_IDS, emptySet())?.toSet().orEmpty(),
+        autoDriveBackupEnabled = prefs.getBoolean(KEY_AUTO_DRIVE_BACKUP, true),
+        lastDriveBackupAtMillis = prefs.getLong(KEY_LAST_DRIVE_BACKUP_AT, 0L),
+        lastDriveBackupSizeBytes = prefs.getLong(KEY_LAST_DRIVE_BACKUP_SIZE, 0L),
+        lastDriveBackupFilesCount = prefs.getInt(KEY_LAST_DRIVE_BACKUP_FILES, 0),
+        lastDriveBackupEmail = prefs.getString(KEY_LAST_DRIVE_BACKUP_EMAIL, "") ?: "",
+        lastCloudCleanupAtMillis = prefs.getLong(KEY_LAST_CLOUD_CLEANUP_AT, 0L),
+        dismissedRestorePrompt = prefs.getBoolean(KEY_DISMISSED_RESTORE_PROMPT, false),
     )
 
     fun save(updated: AppSettings) {
@@ -93,6 +107,13 @@ class AppPreferences(context: Context) {
             .putBoolean(KEY_APP_LOCK_ENABLED, normalized.appLockEnabled)
             .putString(KEY_APP_LOCK_PIN_HASH, normalized.appLockPinHash)
             .putStringSet(KEY_READ_NOTIFICATION_IDS, HashSet(normalized.readNotificationIds))
+            .putBoolean(KEY_AUTO_DRIVE_BACKUP, normalized.autoDriveBackupEnabled)
+            .putLong(KEY_LAST_DRIVE_BACKUP_AT, normalized.lastDriveBackupAtMillis)
+            .putLong(KEY_LAST_DRIVE_BACKUP_SIZE, normalized.lastDriveBackupSizeBytes)
+            .putInt(KEY_LAST_DRIVE_BACKUP_FILES, normalized.lastDriveBackupFilesCount)
+            .putString(KEY_LAST_DRIVE_BACKUP_EMAIL, normalized.lastDriveBackupEmail)
+            .putLong(KEY_LAST_CLOUD_CLEANUP_AT, normalized.lastCloudCleanupAtMillis)
+            .putBoolean(KEY_DISMISSED_RESTORE_PROMPT, normalized.dismissedRestorePrompt)
             .apply()
         _settings.value = normalized
     }
@@ -133,6 +154,43 @@ class AppPreferences(context: Context) {
         _settings.value = _settings.value.copy(readNotificationIds = next)
     }
 
+    fun setAutoDriveBackupEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DRIVE_BACKUP, enabled).apply()
+        _settings.value = _settings.value.copy(autoDriveBackupEnabled = enabled)
+    }
+
+    fun recordDriveBackupSuccess(
+        timestampMillis: Long,
+        sizeBytes: Long,
+        filesCount: Int,
+        email: String,
+    ) {
+        prefs.edit()
+            .putLong(KEY_LAST_DRIVE_BACKUP_AT, timestampMillis)
+            .putLong(KEY_LAST_DRIVE_BACKUP_SIZE, sizeBytes)
+            .putInt(KEY_LAST_DRIVE_BACKUP_FILES, filesCount)
+            .putString(KEY_LAST_DRIVE_BACKUP_EMAIL, email)
+            .putBoolean(KEY_DISMISSED_RESTORE_PROMPT, true)
+            .apply()
+        _settings.value = _settings.value.copy(
+            lastDriveBackupAtMillis = timestampMillis,
+            lastDriveBackupSizeBytes = sizeBytes,
+            lastDriveBackupFilesCount = filesCount,
+            lastDriveBackupEmail = email,
+            dismissedRestorePrompt = true,
+        )
+    }
+
+    fun recordCloudCleanup(timestampMillis: Long) {
+        prefs.edit().putLong(KEY_LAST_CLOUD_CLEANUP_AT, timestampMillis).apply()
+        _settings.value = _settings.value.copy(lastCloudCleanupAtMillis = timestampMillis)
+    }
+
+    fun setDismissedRestorePrompt(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_DISMISSED_RESTORE_PROMPT, dismissed).apply()
+        _settings.value = _settings.value.copy(dismissedRestorePrompt = dismissed)
+    }
+
     companion object {
         const val DEFAULT_DELETE_PASSWORD = "1234"
         private const val PREFS_NAME = "autonomo_pro_prefs"
@@ -151,6 +209,13 @@ class AppPreferences(context: Context) {
         private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_READ_NOTIFICATION_IDS = "read_notification_ids"
+        private const val KEY_AUTO_DRIVE_BACKUP = "auto_drive_backup_enabled"
+        private const val KEY_LAST_DRIVE_BACKUP_AT = "last_drive_backup_at_millis"
+        private const val KEY_LAST_DRIVE_BACKUP_SIZE = "last_drive_backup_size_bytes"
+        private const val KEY_LAST_DRIVE_BACKUP_FILES = "last_drive_backup_files_count"
+        private const val KEY_LAST_DRIVE_BACKUP_EMAIL = "last_drive_backup_email"
+        private const val KEY_LAST_CLOUD_CLEANUP_AT = "last_cloud_cleanup_at_millis"
+        private const val KEY_DISMISSED_RESTORE_PROMPT = "dismissed_restore_prompt"
 
         fun hashAppLockPin(pin: String): String {
             val clean = pin.trim()

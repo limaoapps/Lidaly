@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +22,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +84,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +96,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import java.io.File
 import com.example.data.CatalogMaterial
 import com.example.data.Client
 import com.example.data.PaymentStatus
@@ -854,6 +862,9 @@ fun QuoteFormScreen(
     whatsappShowLaborValue: Boolean = true,
     prefillClientId: String? = null,
     prefillTravelFee: Double? = null,
+    prefillSector: String? = null,
+    prefillDescription: String? = null,
+    prefillRequestPhotos: List<String> = emptyList(),
     onSaveCatalogItem: (CatalogMaterial, () -> Unit) -> Unit = { _, done -> done() },
     onEnsurePublicLink: (Quote, showMaterialPrices: Boolean, showTravelFee: Boolean, showLaborValue: Boolean, (token: String, accessCode: String) -> Unit) -> Unit = { q, _, _, _, cb ->
         cb(q.publicToken.orEmpty(), q.accessCode.orEmpty())
@@ -879,8 +890,20 @@ fun QuoteFormScreen(
     var serviceMenuExpanded by remember { mutableStateOf(false) }
     var warrantyMenuExpanded by remember { mutableStateOf(false) }
 
-    var serviceType by remember(existingQuote) { mutableStateOf(existingQuote?.serviceType.orEmpty()) }
-    var description by remember(existingQuote) { mutableStateOf(existingQuote?.description.orEmpty()) }
+    var serviceType by remember(existingQuote, prefillSector) {
+        mutableStateOf(existingQuote?.serviceType ?: prefillSector.orEmpty())
+    }
+    var description by remember(existingQuote, prefillDescription) {
+        mutableStateOf(existingQuote?.description ?: prefillDescription.orEmpty())
+    }
+    val requestPhotos = remember(existingQuote, prefillRequestPhotos) {
+        mutableStateListOf<String>().apply {
+            val source = existingQuote?.requestPhotoPaths?.takeIf { it.isNotEmpty() } ?: prefillRequestPhotos
+            addAll(source.filter { it.isNotBlank() }.take(4))
+        }
+    }
+    var zoomedRequestPhotoPath by remember { mutableStateOf<String?>(null) }
+    var pendingRequestPhotoDeleteIndex by remember { mutableStateOf<Int?>(null) }
     val materialItems = remember(existingQuote) {
         mutableStateListOf<QuoteMaterialItem>().apply {
             addAll(existingQuote?.materialItems.orEmpty())
@@ -891,6 +914,9 @@ fun QuoteFormScreen(
     var pendingMaterialDeleteIndex by remember { mutableStateOf<Int?>(null) }
     var showCatalogPickerDialog by remember { mutableStateOf(false) }
     var pendingWhatsAppQuote by remember { mutableStateOf<Quote?>(null) }
+    val availableSectors = remember(profile.sectors) {
+        profile.sectors.filter { it.isNotBlank() }.distinct().ifEmpty { BrazilUtils.commonServiceTypes }
+    }
 
     var laborInput by remember(existingQuote) {
         mutableStateOf(existingQuote?.laborValue?.takeIf { it > 0 }?.toString().orEmpty())
@@ -963,6 +989,7 @@ fun QuoteFormScreen(
             accessCode = existingQuote?.accessCode,
             scheduledDate = existingQuote?.scheduledDate,
             scheduledTime = existingQuote?.scheduledTime,
+            requestPhotoPaths = requestPhotos.toList(),
         )
     }
 
@@ -1056,7 +1083,7 @@ fun QuoteFormScreen(
                 onDismissRequest = { serviceMenuExpanded = false },
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
-                BrazilUtils.commonServiceTypes.forEach { option ->
+                availableSectors.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(option) },
                         onClick = {
@@ -1078,6 +1105,72 @@ fun QuoteFormScreen(
             colors = appTextFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (requestPhotos.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Fotos enviadas pelo cliente (${requestPhotos.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Toque na foto para ampliar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        itemsIndexed(requestPhotos) { idx, path ->
+                            val file = File(path)
+                            Box(
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { zoomedRequestPhotoPath = path }
+                                    .testTag("quote_request_photo_$idx"),
+                            ) {
+                                AsyncImage(
+                                    model = file,
+                                    contentDescription = "Foto do cliente ${idx + 1}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                IconButton(
+                                    onClick = { pendingRequestPhotoDeleteIndex = idx },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .testTag("quote_request_photo_delete_$idx"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.Black.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remover foto",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Structured Materials Section
         Surface(
@@ -1493,6 +1586,60 @@ fun QuoteFormScreen(
             )
         } else {
             pendingMaterialDeleteIndex = null
+        }
+    }
+
+    zoomedRequestPhotoPath?.let { path ->
+        Dialog(onDismissRequest = { zoomedRequestPhotoPath = null }) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = "Foto do cliente ampliada",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.85f)
+                            .padding(8.dp),
+                    )
+                    IconButton(
+                        onClick = { zoomedRequestPhotoPath = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .testTag("quote_request_photo_zoom_close"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Fechar foto",
+                            tint = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pendingRequestPhotoDeleteIndex?.let { idx ->
+        if (idx in requestPhotos.indices) {
+            ProtectedDeleteDialog(
+                itemTitle = "foto do orçamento",
+                itemDescription = "Deseja remover esta foto enviada pelo cliente do orçamento?",
+                expectedPassword = deletePassword,
+                onConfirmDelete = {
+                    if (idx in requestPhotos.indices) {
+                        requestPhotos.removeAt(idx)
+                    }
+                    pendingRequestPhotoDeleteIndex = null
+                },
+                onDismiss = { pendingRequestPhotoDeleteIndex = null },
+            )
+        } else {
+            pendingRequestPhotoDeleteIndex = null
         }
     }
 

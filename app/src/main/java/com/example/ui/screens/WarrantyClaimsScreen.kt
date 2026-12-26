@@ -449,6 +449,13 @@ private fun WarrantyClaimCard(
                             }
                         }
                     }
+                    status == "RESOLVED" -> {
+                        Text(
+                            text = "Fotos já limpas da nuvem automaticamente após a resolução.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 

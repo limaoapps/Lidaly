@@ -4,21 +4,37 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Assignment
@@ -26,12 +42,17 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.RequestQuote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +68,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -109,9 +131,11 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MoreDestination
 import com.example.ui.screens.MoreScreen
 import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.PublicQuotePreviewScreen
 import com.example.ui.screens.QuoteFormScreen
+import com.example.ui.screens.QuoteRequestsScreen
 import com.example.ui.screens.QuotesScreen
 import com.example.ui.screens.ScheduleScreen
 import com.example.ui.screens.SettingsScreen
@@ -122,7 +146,11 @@ import com.example.ui.screens.WorkOrderDetailScreen
 import com.example.ui.screens.WorkOrdersScreen
 import com.example.ui.screens.clientMatchesRecord
 import com.example.ui.theme.AutonomoProTheme
+import com.example.ui.theme.EmeraldSecondary
 import com.example.util.BrazilUtils
+import com.example.util.DriveAuthOutcome
+import com.example.util.DriveHttpException
+import com.example.util.GoogleDriveBackupManager
 import com.example.util.LocalAlertScheduler
 import com.example.util.NotificationBuilder
 import com.example.util.NotificationTarget
@@ -131,6 +159,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class PendingSystemAlert(
     val osId: String?,
@@ -219,6 +248,7 @@ private sealed interface SubScreen {
     data object TechVisits : SubScreen
     data object Warranties : SubScreen
     data object WarrantyClaims : SubScreen
+    data object QuoteRequests : SubScreen
     data object Profile : SubScreen
     data object Settings : SubScreen
     data object Notifications : SubScreen
@@ -234,6 +264,9 @@ private sealed interface SubScreen {
         val existing: Quote?,
         val prefillClientId: String? = null,
         val prefillTravelFee: Double? = null,
+        val prefillSector: String? = null,
+        val prefillDescription: String? = null,
+        val prefillRequestPhotos: List<String> = emptyList(),
         val sourceVisit: TechVisit? = null,
         val returnTo: SubScreen = None,
     ) : SubScreen
@@ -366,6 +399,18 @@ private data class PendingChecklist(
     val returnTo: SubScreen,
 )
 
+private data class BannerRequest(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+)
+
+private enum class PendingDriveAction {
+    BACKUP,
+    RESTORE,
+    AUTO_BACKUP,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AutonomoProApp(
@@ -405,6 +450,7 @@ private fun AutonomoProApp(
     val scheduleConfig by viewModel.scheduleConfigState.collectAsStateWithLifecycle()
     val appointmentsState by viewModel.appointmentsState.collectAsStateWithLifecycle()
     val publicQuotes by viewModel.publicQuotesState.collectAsStateWithLifecycle()
+    val publicQuoteRequests by viewModel.publicQuoteRequestsState.collectAsStateWithLifecycle()
     val finance by viewModel.financeSummary.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
@@ -420,6 +466,15 @@ private fun AutonomoProApp(
     var showProDialog by remember { mutableStateOf(false) }
     var deepLinkHandled by remember { mutableStateOf(false) }
 
+    var isDriveBusy by remember { mutableStateOf(false) }
+    var isCleanupBusy by remember { mutableStateOf(false) }
+    var driveStatusMessage by remember { mutableStateOf<String?>(null) }
+    var pendingDriveAction by remember { mutableStateOf<PendingDriveAction?>(null) }
+    var showRestorePromptDialog by remember { mutableStateOf(false) }
+    var localMediaRefreshTick by remember { mutableStateOf(0) }
+    var startupCleanupDone by remember(currentUserId) { mutableStateOf(false) }
+    var startupDriveCheckDone by remember(currentUserId) { mutableStateOf(false) }
+
     BackHandler(enabled = subScreen is SubScreen.None && currentTab != AppTab.HOME) {
         currentTab = AppTab.HOME
     }
@@ -432,6 +487,169 @@ private fun AutonomoProApp(
     val catalogItems = (catalogState as? UiState.Success)?.data.orEmpty()
     val techVisits = (techVisitsState as? UiState.Success)?.data.orEmpty()
     val appointments = (appointmentsState as? UiState.Success)?.data.orEmpty()
+
+    val localMediaSizeBytes = remember(localMediaRefreshTick, workOrders.size, quotes.size) {
+        GoogleDriveBackupManager.calculateLocalMediaSizeBytes(context)
+    }
+    val localMediaFilesCount = remember(localMediaRefreshTick, workOrders.size, quotes.size) {
+        GoogleDriveBackupManager.countLocalMediaFiles(context)
+    }
+    val hasFirestoreMediaRefs = remember(workOrders, profile.logoPath) {
+        !profile.logoPath.isNullOrBlank() || workOrders.any {
+            it.beforePhotoPaths.isNotEmpty() ||
+                it.afterPhotoPaths.isNotEmpty() ||
+                !it.signaturePath.isNullOrBlank() ||
+                !it.paymentReceiptPath.isNullOrBlank() ||
+                !it.finalReceiptPath.isNullOrBlank()
+        }
+    }
+
+    suspend fun executeDriveAction(
+        action: PendingDriveAction,
+        accessToken: String,
+        allowRetryOn401: Boolean = true,
+    ) {
+        val isManual = action != PendingDriveAction.AUTO_BACKUP
+        isDriveBusy = true
+        try {
+            when (action) {
+                PendingDriveAction.BACKUP, PendingDriveAction.AUTO_BACKUP -> {
+                    val result = GoogleDriveBackupManager.uploadBackup(
+                        context = context,
+                        accessToken = accessToken,
+                        userEmail = userEmail.orEmpty(),
+                    )
+                    result.onSuccess { res ->
+                        appPreferences.recordDriveBackupSuccess(
+                            timestampMillis = res.timestampMillis,
+                            sizeBytes = res.sizeBytes,
+                            filesCount = res.filesCount,
+                            email = userEmail.orEmpty(),
+                        )
+                        localMediaRefreshTick++
+                        val sizeStr = GoogleDriveBackupManager.formatBytes(res.sizeBytes)
+                        val msg = "Backup salvo no Google Drive (${res.filesCount} arq. • $sizeStr)."
+                        driveStatusMessage = msg
+                        if (isManual) viewModel.emitMessage(msg)
+                    }.onFailure { err ->
+                        if (err is DriveHttpException && err.statusCode == 401 && allowRetryOn401) {
+                            GoogleDriveBackupManager.clearToken(context, accessToken)
+                            val reauth = GoogleDriveBackupManager.authorize(context)
+                            if (reauth is DriveAuthOutcome.Authorized) {
+                                executeDriveAction(action, reauth.accessToken, allowRetryOn401 = false)
+                                return
+                            }
+                        }
+                        val msg = err.localizedMessage ?: "Falha ao enviar backup para o Google Drive."
+                        if (isManual) {
+                            driveStatusMessage = msg
+                            viewModel.emitMessage(msg)
+                        }
+                    }
+                }
+                PendingDriveAction.RESTORE -> {
+                    val result = GoogleDriveBackupManager.restoreBackup(
+                        context = context,
+                        accessToken = accessToken,
+                    )
+                    result.onSuccess { res ->
+                        appPreferences.setDismissedRestorePrompt(true)
+                        localMediaRefreshTick++
+                        val msg = if (res.restoredFilesCount > 0) {
+                            "Restauração concluída! ${res.restoredFilesCount} arquivo(s) recuperado(s) do Google Drive."
+                        } else {
+                            "Backup encontrado, mas não havia arquivos de mídia para restaurar."
+                        }
+                        driveStatusMessage = msg
+                        viewModel.emitMessage(msg)
+                    }.onFailure { err ->
+                        if (err is DriveHttpException && err.statusCode == 401 && allowRetryOn401) {
+                            GoogleDriveBackupManager.clearToken(context, accessToken)
+                            val reauth = GoogleDriveBackupManager.authorize(context)
+                            if (reauth is DriveAuthOutcome.Authorized) {
+                                executeDriveAction(action, reauth.accessToken, allowRetryOn401 = false)
+                                return
+                            }
+                        }
+                        val msg = err.localizedMessage ?: "Falha ao restaurar backup do Google Drive."
+                        driveStatusMessage = msg
+                        viewModel.emitMessage(msg)
+                    }
+                }
+            }
+        } finally {
+            isDriveBusy = false
+            pendingDriveAction = null
+        }
+    }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        val action = pendingDriveAction ?: return@rememberLauncherForActivityResult
+        when (val outcome = GoogleDriveBackupManager.authorizeResultFromIntent(context, activityResult.data)) {
+            is DriveAuthOutcome.Authorized -> {
+                scope.launch { executeDriveAction(action, outcome.accessToken) }
+            }
+            is DriveAuthOutcome.Error -> {
+                pendingDriveAction = null
+                if (action != PendingDriveAction.AUTO_BACKUP) {
+                    driveStatusMessage = outcome.message
+                    viewModel.emitMessage(outcome.message)
+                }
+            }
+            is DriveAuthOutcome.NeedsResolution -> {
+                pendingDriveAction = null
+            }
+        }
+    }
+
+    fun requestDriveAction(action: PendingDriveAction, allowInteractiveConsent: Boolean) {
+        if (!profile.isPro) {
+            if (allowInteractiveConsent) showProDialog = true
+            return
+        }
+        if (isDriveBusy) return
+        pendingDriveAction = action
+        scope.launch {
+            when (val outcome = GoogleDriveBackupManager.authorize(context)) {
+                is DriveAuthOutcome.Authorized -> {
+                    executeDriveAction(action, outcome.accessToken)
+                }
+                is DriveAuthOutcome.NeedsResolution -> {
+                    if (allowInteractiveConsent) {
+                        AppLockGuard.allowExternalLaunch()
+                        driveAuthLauncher.launch(IntentSenderRequest.Builder(outcome.intentSender).build())
+                    } else {
+                        pendingDriveAction = null
+                    }
+                }
+                is DriveAuthOutcome.Error -> {
+                    pendingDriveAction = null
+                    if (allowInteractiveConsent) {
+                        driveStatusMessage = outcome.message
+                        viewModel.emitMessage(outcome.message)
+                    }
+                }
+            }
+        }
+    }
+
+    // Automatic startup cloud cleanup sweep (Free & Pro)
+    LaunchedEffect(workOrdersState, quotesState, publicQuotes.size, publicQuoteRequests.size) {
+        if (!startupCleanupDone &&
+            workOrdersState is UiState.Success &&
+            quotesState is UiState.Success &&
+            (publicQuotes.isNotEmpty() || publicQuoteRequests.isNotEmpty())
+        ) {
+            startupCleanupDone = true
+            viewModel.cleanupProcessedCloudMedia(manual = false) { deleted ->
+                if (deleted > 0) {
+                    appPreferences.recordCloudCleanup(System.currentTimeMillis())
+                }
+            }
+        }
+    }
 
     val bookedSlotLabelsSet = remember(appointments) {
         appointments
@@ -451,8 +669,55 @@ private fun AutonomoProApp(
         }
     }
 
+    val publicIntakeUrl = remember(appSettings.publicQuoteBaseUrl, profile.publicSlug) {
+        val slug = profile.publicSlug.trim()
+        if (slug.isBlank()) ""
+        else {
+            val cleanBase = appSettings.publicQuoteBaseUrl.trim().trimEnd('/').substringBefore("?")
+            val baseDir = cleanBase.substringBeforeLast("/", missingDelimiterValue = "https://gen-lang-client-0704550382.web.app")
+            "$baseDir/solicitar.html?empresa=$slug"
+        }
+    }
     val activeWarrantyClaimsCount = remember(publicQuotes) {
         publicQuotes.count { it.hasActiveWarrantyClaim }
+    }
+    val openStandaloneRequests = remember(publicQuoteRequests) {
+        publicQuoteRequests
+            .filter { it.isOpen }
+            .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+    }
+    val openQuoteRequests = remember(publicQuotes) {
+        publicQuotes
+            .filter { it.hasOpenQuoteRequest }
+            .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+    }
+    val openQuoteRequestsCount = openStandaloneRequests.size + openQuoteRequests.size
+    var dismissedQuoteRequestBannerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val activeBannerRequest = remember(openStandaloneRequests, openQuoteRequests, dismissedQuoteRequestBannerIds, subScreen) {
+        if (subScreen is SubScreen.QuoteRequests) null
+        else {
+            val standalone = openStandaloneRequests.firstOrNull { req ->
+                "pub_${req.id}" !in dismissedQuoteRequestBannerIds
+            }
+            if (standalone != null) {
+                BannerRequest(
+                    key = "pub_${standalone.id}",
+                    title = "Novo pedido pelo link público",
+                    subtitle = "${standalone.clientName} • ${standalone.title}",
+                )
+            } else {
+                openQuoteRequests.firstOrNull { pub ->
+                    val key = "${pub.id}_${pub.quoteRequestId ?: pub.quoteRequestDate.orEmpty()}"
+                    key !in dismissedQuoteRequestBannerIds
+                }?.let { pub ->
+                    BannerRequest(
+                        key = "${pub.id}_${pub.quoteRequestId ?: pub.quoteRequestDate.orEmpty()}",
+                        title = "Novo pedido de orçamento",
+                        subtitle = "${pub.clientName} • ${pub.quoteRequestTitle.orEmpty().ifBlank { pub.quoteRequestSector.orEmpty() }}",
+                    )
+                }
+            }
+        }
     }
     val overdueWorkOrders = remember(workOrders, nowMillis) {
         workOrders.filter { os ->
@@ -468,6 +733,7 @@ private fun AutonomoProApp(
         techVisits,
         appSettings.defaultWarranty,
         publicQuotes,
+        publicQuoteRequests,
     ) {
         NotificationBuilder.buildNotifications(
             nowMillis = nowMillis,
@@ -477,6 +743,7 @@ private fun AutonomoProApp(
             techVisits = techVisits,
             defaultWarranty = appSettings.defaultWarranty,
             publicQuotes = publicQuotes,
+            publicQuoteRequests = publicQuoteRequests,
         )
     }
     LaunchedEffect(workOrders, techVisits, profile.isPro) {
@@ -654,6 +921,7 @@ private fun AutonomoProApp(
         SubScreen.TechVisits -> "Visita Técnica"
         SubScreen.Warranties -> "Garantias"
         SubScreen.WarrantyClaims -> "Acionamentos de Garantia"
+        SubScreen.QuoteRequests -> "Pedidos de Orçamento"
         SubScreen.Profile -> "Perfil e Plano"
         SubScreen.Settings -> "Configurações"
         SubScreen.Notifications -> "Notificações"
@@ -668,6 +936,35 @@ private fun AutonomoProApp(
         }
     }
 
+    val loadedProfile = (profileState as? UiState.Success)?.data
+    val needsOnboarding = loadedProfile != null && !loadedProfile.onboardingCompleted
+
+    // Pro: prompt restore on fresh install/new device OR silently update daily Google Drive backup
+    LaunchedEffect(loadedProfile?.isPro, workOrdersState, needsOnboarding, localMediaFilesCount) {
+        if (!startupDriveCheckDone &&
+            loadedProfile != null &&
+            !needsOnboarding &&
+            loadedProfile.isPro &&
+            workOrdersState is UiState.Success
+        ) {
+            startupDriveCheckDone = true
+            val dayMillis = 24L * 60L * 60L * 1000L
+            when {
+                localMediaFilesCount == 0 &&
+                    !appSettings.dismissedRestorePrompt &&
+                    hasFirestoreMediaRefs -> {
+                    showRestorePromptDialog = true
+                }
+                appSettings.autoDriveBackupEnabled &&
+                    localMediaFilesCount > 0 &&
+                    (System.currentTimeMillis() - appSettings.lastDriveBackupAtMillis) >= dayMillis -> {
+                    requestDriveAction(PendingDriveAction.AUTO_BACKUP, allowInteractiveConsent = false)
+                }
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -1040,12 +1337,99 @@ private fun AutonomoProApp(
                                 },
                             )
 
+                            SubScreen.QuoteRequests -> QuoteRequestsScreen(
+                                profile = profile,
+                                publicQuotes = publicQuotes,
+                                quotes = quotes,
+                                isBusy = isBusy,
+                                onLoadPhotos = viewModel::loadQuoteRequestPhotos,
+                                onApproveRequest = { pub ->
+                                    if (!viewModel.canCreateNewQuote()) {
+                                        showProDialog = true
+                                    } else {
+                                        viewModel.approveQuoteRequestAndPrepareForm(pub) { savedPhotoPaths ->
+                                            val linkedQuote = quotes.firstOrNull { it.id == pub.quoteId }
+                                            val matchedClient = clients.firstOrNull { client ->
+                                                clientMatchesRecord(
+                                                    client = client,
+                                                    recordClientId = linkedQuote?.clientId.orEmpty(),
+                                                    recordName = pub.clientName,
+                                                    recordPhone = linkedQuote?.clientPhone.orEmpty(),
+                                                )
+                                            }
+                                            val prefillTitle = pub.quoteRequestTitle.orEmpty().trim()
+                                            val prefillDescRaw = pub.quoteRequestDescription.orEmpty().trim()
+                                            val combinedDescription = when {
+                                                prefillTitle.isNotBlank() && prefillDescRaw.isNotBlank() ->
+                                                    "$prefillTitle\n\n$prefillDescRaw"
+                                                prefillTitle.isNotBlank() -> prefillTitle
+                                                else -> prefillDescRaw
+                                            }
+                                            subScreen = SubScreen.QuoteForm(
+                                                existing = null,
+                                                prefillClientId = matchedClient?.id ?: linkedQuote?.clientId,
+                                                prefillSector = pub.quoteRequestSector,
+                                                prefillDescription = combinedDescription,
+                                                prefillRequestPhotos = savedPhotoPaths,
+                                                returnTo = SubScreen.QuoteRequests,
+                                            )
+                                        }
+                                    }
+                                },
+                                onRejectRequest = { token ->
+                                    viewModel.updateQuoteRequestStatus(token, "REJECTED")
+                                },
+                                publicIntakeUrl = publicIntakeUrl,
+                                standaloneRequests = publicQuoteRequests,
+                                onLoadStandalonePhotos = viewModel::loadStandaloneRequestPhotos,
+                                onApproveStandaloneRequest = { req ->
+                                    if (!viewModel.canCreateNewQuote()) {
+                                        showProDialog = true
+                                    } else {
+                                        viewModel.approveStandaloneRequestAndPrepareForm(req, clients) { clientId, savedPhotoPaths ->
+                                            val prefillTitle = req.title.trim()
+                                            val prefillDescRaw = req.description.trim()
+                                            val combinedDescription = when {
+                                                prefillTitle.isNotBlank() && prefillDescRaw.isNotBlank() ->
+                                                    "$prefillTitle\n\n$prefillDescRaw"
+                                                prefillTitle.isNotBlank() -> prefillTitle
+                                                else -> prefillDescRaw
+                                            }
+                                            subScreen = SubScreen.QuoteForm(
+                                                existing = null,
+                                                prefillClientId = clientId,
+                                                prefillSector = req.sector,
+                                                prefillDescription = combinedDescription,
+                                                prefillRequestPhotos = savedPhotoPaths,
+                                                returnTo = SubScreen.QuoteRequests,
+                                            )
+                                        }
+                                    }
+                                },
+                                onRejectStandaloneRequest = { requestId ->
+                                    viewModel.updateStandaloneRequestStatus(requestId, "REJECTED")
+                                },
+                                onCopyMessage = viewModel::emitMessage,
+                            )
+
                             SubScreen.Profile -> ProfileScreen(
                                 profile = profile,
                                 userEmail = userEmail,
                                 isBusy = isBusy,
-                                onSaveProfile = { bName, oName, trade, doc, phone, address, pixKey, pixKeyType, plan, logo ->
-                                    viewModel.updateProfile(bName, oName, trade, doc, phone, address, pixKey, pixKeyType, plan, logo)
+                                onSaveProfile = { bName, oName, trade, doc, phone, address, pixKey, pixKeyType, plan, logo, sectors ->
+                                    viewModel.updateProfile(
+                                        businessName = bName,
+                                        ownerName = oName,
+                                        trade = trade,
+                                        document = doc,
+                                        phone = phone,
+                                        address = address,
+                                        pixKey = pixKey,
+                                        pixKeyType = pixKeyType,
+                                        plan = plan,
+                                        logoPath = logo,
+                                        sectors = sectors,
+                                    )
                                 },
                                 onOpenProUpgrade = { showProDialog = true },
                                 onSwitchToFree = { viewModel.switchToFreePlan(userEmail.orEmpty()) },
@@ -1053,15 +1437,45 @@ private fun AutonomoProApp(
                                     performSignOut(credentialManager, scope)
                                 },
                                 onMessage = viewModel::emitMessage,
+                                publicIntakeUrl = publicIntakeUrl,
                             )
 
                             SubScreen.Settings -> SettingsScreen(
                                 settings = appSettings,
                                 userEmail = userEmail,
+                                isPro = profile.isPro,
+                                isDriveBusy = isDriveBusy,
+                                isCleanupBusy = isCleanupBusy,
+                                driveStatusMessage = driveStatusMessage,
+                                localMediaSizeBytes = localMediaSizeBytes,
+                                localMediaFilesCount = localMediaFilesCount,
                                 onOpenProfile = { subScreen = SubScreen.Profile },
                                 onThemeModeChange = { newMode ->
                                     appPreferences.save(appSettings.copy(themeMode = newMode))
                                 },
+                                onToggleAutoDriveBackup = { enabled ->
+                                    appPreferences.setAutoDriveBackupEnabled(enabled)
+                                    viewModel.emitMessage(
+                                        if (enabled) "Backup automático no Google Drive ativado."
+                                        else "Backup automático no Google Drive desativado."
+                                    )
+                                },
+                                onBackupToDrive = {
+                                    requestDriveAction(PendingDriveAction.BACKUP, allowInteractiveConsent = true)
+                                },
+                                onRestoreFromDrive = {
+                                    requestDriveAction(PendingDriveAction.RESTORE, allowInteractiveConsent = true)
+                                },
+                                onCleanupCloudNow = {
+                                    if (!isCleanupBusy) {
+                                        isCleanupBusy = true
+                                        viewModel.cleanupProcessedCloudMedia(manual = true) {
+                                            appPreferences.recordCloudCleanup(System.currentTimeMillis())
+                                            isCleanupBusy = false
+                                        }
+                                    }
+                                },
+                                onOpenProUpgrade = { showProDialog = true },
                                 onSave = { updated ->
                                     appPreferences.save(updated)
                                     viewModel.emitMessage("Configurações salvas!")
@@ -1104,6 +1518,9 @@ private fun AutonomoProApp(
                                         }
                                         NotificationTarget.OpenWarranties -> {
                                             subScreen = SubScreen.Warranties
+                                        }
+                                        NotificationTarget.OpenQuoteRequests -> {
+                                            subScreen = SubScreen.QuoteRequests
                                         }
                                         NotificationTarget.OpenFinance -> {
                                             subScreen = SubScreen.Finance
@@ -1174,6 +1591,9 @@ private fun AutonomoProApp(
                                     whatsappShowLaborValue = appSettings.whatsappShowLaborValue,
                                     prefillClientId = sub.prefillClientId,
                                     prefillTravelFee = sub.prefillTravelFee,
+                                    prefillSector = sub.prefillSector,
+                                    prefillDescription = sub.prefillDescription,
+                                    prefillRequestPhotos = sub.prefillRequestPhotos,
                                     onSaveCatalogItem = { mat, done ->
                                         viewModel.saveCatalogItem(mat, done)
                                     },
@@ -1364,6 +1784,7 @@ private fun AutonomoProApp(
                                             workOrders = workOrders,
                                             clientsCount = clients.size,
                                             activeWarrantyClaimsCount = activeWarrantyClaimsCount,
+                                            openQuoteRequestsCount = openQuoteRequestsCount,
                                             overdueWorkOrders = overdueWorkOrders,
                                             hideMonetaryValues = appSettings.hideMonetaryValues,
                                             onToggleHideMonetaryValues = { appPreferences.toggleHideMonetaryValues() },
@@ -1382,6 +1803,9 @@ private fun AutonomoProApp(
                                             onOpenWorkOrders = { currentTab = AppTab.WORK_ORDERS },
                                             onOpenWarrantyClaims = {
                                                 subScreen = SubScreen.WarrantyClaims
+                                            },
+                                            onOpenQuoteRequests = {
+                                                subScreen = SubScreen.QuoteRequests
                                             },
                                             onOpenFinance = {
                                                 currentTab = AppTab.MORE
@@ -1494,6 +1918,117 @@ private fun AutonomoProApp(
         }
     }
 
+    // Floating in-app notification banner for new client quote requests
+    AnimatedVisibility(
+        visible = !needsOnboarding && activeBannerRequest != null,
+        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        val req = activeBannerRequest ?: return@AnimatedVisibility
+        val reqKey = req.key
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = com.example.ui.theme.NavyPrimary,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .clickable {
+                    dismissedQuoteRequestBannerIds = dismissedQuoteRequestBannerIds + reqKey
+                    subScreen = SubScreen.QuoteRequests
+                }
+                .testTag("floating_quote_request_banner"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(com.example.ui.theme.EmeraldSecondary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RequestQuote,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = req.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = req.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFD7E5F8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        dismissedQuoteRequestBannerIds = dismissedQuoteRequestBannerIds + reqKey
+                        subScreen = SubScreen.QuoteRequests
+                    },
+                    modifier = Modifier.testTag("floating_quote_request_view_button"),
+                ) {
+                    Text(
+                        text = "Ver",
+                        color = Color(0xFF6EE7B7),
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        dismissedQuoteRequestBannerIds = dismissedQuoteRequestBannerIds + reqKey
+                    },
+                    modifier = Modifier.testTag("floating_quote_request_dismiss_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Fechar aviso",
+                        tint = Color.White.copy(alpha = 0.8f),
+                    )
+                }
+            }
+        }
+    }
+
+    if (needsOnboarding && loadedProfile != null) {
+        OnboardingScreen(
+            profile = loadedProfile,
+            userEmail = userEmail,
+            isBusy = isBusy,
+            onComplete = { ownerName, businessName, phone, address, sectors, logoPath ->
+                viewModel.completeOnboarding(
+                    businessName = businessName,
+                    ownerName = ownerName,
+                    phone = phone,
+                    address = address,
+                    sectors = sectors,
+                    logoPath = logoPath,
+                )
+            },
+            onMessage = viewModel::emitMessage,
+        )
+    }
+    }
+
     if (showProDialog) {
         ProUpgradeDialog(
             userEmail = userEmail,
@@ -1501,6 +2036,54 @@ private fun AutonomoProApp(
             onDismiss = { showProDialog = false },
             onStartTrial = { viewModel.activateProTrial(userEmail.orEmpty()) },
             onActivatePro = { viewModel.activateProPlan(userEmail.orEmpty()) },
+        )
+    }
+
+    if (showRestorePromptDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showRestorePromptDialog = false
+                appPreferences.setDismissedRestorePrompt(true)
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Restaurar backup do Google Drive?",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Identificamos registros da sua conta ${userEmail.orEmpty().ifBlank { "Google" }} com fotos ou comprovantes ainda não baixados neste aparelho.\n\nDeseja restaurar tudo do Google Drive agora (igual ao WhatsApp)?",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestorePromptDialog = false
+                        requestDriveAction(PendingDriveAction.RESTORE, allowInteractiveConsent = true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldSecondary,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("restore_drive_prompt_button"),
+                ) {
+                    Text("Restaurar agora")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestorePromptDialog = false
+                        appPreferences.setDismissedRestorePrompt(true)
+                    },
+                    modifier = Modifier.testTag("restore_drive_prompt_dismiss_button"),
+                ) {
+                    Text("Agora não")
+                }
+            },
         )
     }
 

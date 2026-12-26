@@ -44,6 +44,17 @@ class AppRepository(private val db: FirebaseFirestore) {
     private fun expensesCol(uid: String) = userDoc(uid).collection("expenses")
     private fun scheduleConfigDoc(uid: String) = userDoc(uid).collection("scheduleConfig").document("default")
     private fun publicQuotesCol() = db.collection("publicQuotes")
+    private fun publicProfilesCol() = db.collection("publicProfiles")
+    private fun publicQuoteRequestsCol() = db.collection("publicQuoteRequests")
+
+    private fun generatePublicSlug(): String {
+        val alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+        val sb = StringBuilder("emp_")
+        repeat(10) {
+            sb.append(alphabet[random.nextInt(alphabet.length)])
+        }
+        return sb.toString()
+    }
 
     private fun <T> Flow<T>.logFirestoreErrors(operation: OperationType, path: String, uid: String): Flow<T> =
         catch { error ->
@@ -93,6 +104,9 @@ class AppRepository(private val db: FirebaseFirestore) {
                 "document" to "",
                 "phone" to "",
                 "address" to "",
+                "sectors" to emptyList<String>(),
+                "onboardingCompleted" to false,
+                "publicSlug" to generatePublicSlug(),
                 "pixKey" to "",
                 "pixKeyType" to "",
                 "plan" to PlanType.FREE.name,
@@ -132,12 +146,15 @@ class AppRepository(private val db: FirebaseFirestore) {
         pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
+        sectors: List<String>? = null,
+        onboardingCompleted: Boolean? = null,
     ): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val ref = userDoc(uid)
             path = ref.path
+            val safeSectors = sectors?.map { it.trim().take(60) }?.filter { it.isNotBlank() }?.distinct()?.take(3)
             val payload = buildMap<String, Any> {
                 put("businessName", businessName.trim().take(120))
                 put("ownerName", ownerName.trim().take(120))
@@ -145,6 +162,8 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("document", document.trim().take(20))
                 put("phone", phone.trim().take(25))
                 put("address", address.trim().take(300))
+                if (safeSectors != null) put("sectors", safeSectors)
+                if (onboardingCompleted != null) put("onboardingCompleted", onboardingCompleted)
                 put("pixKey", pixKey.trim().take(140))
                 put("pixKeyType", pixKeyType.trim().take(30))
                 put("plan", plan.name)
@@ -152,11 +171,192 @@ class AppRepository(private val db: FirebaseFirestore) {
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             ref.update(payload).await()
+            if (safeSectors != null) {
+                syncBusinessSectorsOnPublicQuotes(uid, safeSectors)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completeOnboarding(
+        businessName: String,
+        ownerName: String,
+        phone: String,
+        address: String,
+        sectors: List<String>,
+        logoPath: String?,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid)
+            path = ref.path
+            val safeSectors = sectors.map { it.trim().take(60) }.filter { it.isNotBlank() }.distinct().take(3)
+            require(safeSectors.isNotEmpty()) { "Escolha pelo menos 1 setor de atuação." }
+            val derivedTrade = safeSectors.joinToString(" • ").take(80)
+            val payload = buildMap<String, Any> {
+                put("businessName", businessName.trim().take(120))
+                put("ownerName", ownerName.trim().take(120))
+                put("trade", derivedTrade)
+                put("phone", phone.trim().take(25))
+                put("address", address.trim().take(300))
+                put("sectors", safeSectors)
+                put("onboardingCompleted", true)
+                if (!logoPath.isNullOrBlank()) put("logoPath", logoPath.take(500))
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            ref.update(payload).await()
+            syncBusinessSectorsOnPublicQuotes(uid, safeSectors)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun syncBusinessSectorsOnPublicQuotes(uid: String, sectors: List<String>) {
+        val pubSnap = runCatching {
+            publicQuotesCol().whereEqualTo("ownerUid", uid).get().await()
+        }.getOrNull() ?: return
+        val safe = sectors.take(3)
+        pubSnap.documents.forEach { doc ->
+            runCatching {
+                doc.reference.update(
+                    mapOf(
+                        "businessSectors" to safe,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }.onFailure {
+                Log.w(TAG, "Falha ao sincronizar setores em publicQuotes/${doc.id}: ${it.message}")
+            }
+        }
+    }
+
+    suspend fun ensurePublicProfileSynced(profile: UserProfile): Result<String> {
+        var path = "publicProfiles"
+        return try {
+            val uid = requireUserId()
+            val slug = profile.publicSlug.trim().ifBlank {
+                val created = generatePublicSlug()
+                userDoc(uid).update(
+                    mapOf(
+                        "publicSlug" to created,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+                created
+            }
+            val ref = publicProfilesCol().document(slug)
+            path = ref.path
+            val safeSectors = profile.sectors.map { it.trim().take(60) }.filter { it.isNotBlank() }.distinct().take(3)
+            val bizName = profile.businessName.trim().ifBlank { profile.ownerName.trim().ifBlank { "Lidaly" } }.take(120)
+            val bizTrade = profile.trade.trim().ifBlank { safeSectors.joinToString(" • ") }.take(80)
+            val payload = mapOf(
+                "ownerUid" to uid,
+                "businessName" to bizName,
+                "businessTrade" to bizTrade,
+                "businessPhone" to profile.phone.trim().take(25),
+                "businessAddress" to profile.address.trim().take(300),
+                "businessSectors" to safeSectors,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            ref.set(payload).await()
+            Result.success(slug)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observePublicQuoteRequests(ownerUid: String): Flow<List<PublicQuoteRequest>> = flow {
+        val path = "publicQuoteRequests"
+        emitAll(
+            publicQuoteRequestsCol()
+                .whereEqualTo("ownerUid", ownerUid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PublicQuoteRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(OperationType.LIST, path, ownerUid)
+        )
+    }
+
+    suspend fun fetchStandaloneQuoteRequestPhotos(requestId: String): Result<List<String>> {
+        var path = "publicQuoteRequests/$requestId/photos"
+        return try {
+            requireUserId()
+            val snap = publicQuoteRequestsCol()
+                .document(requestId)
+                .collection("photos")
+                .get()
+                .await()
+            val urls = snap.documents
+                .sortedBy { it.id.toIntOrNull() ?: 99 }
+                .mapNotNull { it.getString("dataUrl") }
+                .filter { it.startsWith("data:image/") }
+            Result.success(urls)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateStandaloneQuoteRequestStatus(requestId: String, status: String): Result<Unit> {
+        var path = "publicQuoteRequests/$requestId"
+        return try {
+            requireUserId()
+            val safeStatus = when (status) {
+                "APPROVED" -> "APPROVED"
+                "REJECTED" -> "REJECTED"
+                else -> "OPEN"
+            }
+            publicQuoteRequestsCol().document(requestId).update(
+                mapOf(
+                    "status" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Deletes temporary photos in publicQuoteRequests/{requestId}/photos after local download or rejection. */
+    suspend fun deleteStandaloneQuoteRequestPhotos(requestId: String): Result<Int> {
+        val path = "publicQuoteRequests/$requestId/photos"
+        return try {
+            requireUserId()
+            val snap = publicQuoteRequestsCol()
+                .document(requestId)
+                .collection("photos")
+                .get()
+                .await()
+            if (snap.isEmpty) return Result.success(0)
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            Result.success(snap.size())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao limpar fotos em $path: ${e.message}")
             Result.failure(e)
         }
     }
@@ -700,6 +900,7 @@ class AppRepository(private val db: FirebaseFirestore) {
                 "showLaborValue" to true,
                 "businessPixKey" to profile.pixKey.trim().take(140),
                 "businessPixKeyType" to profile.pixKeyType.trim().take(30),
+                "businessSectors" to profile.sectors.map { it.trim().take(60) }.filter { it.isNotBlank() }.distinct().take(3),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             pubRef.set(payload, SetOptions.merge()).await()
@@ -818,6 +1019,7 @@ class AppRepository(private val db: FirebaseFirestore) {
                 "warranty" to quote.warranty.trim().take(100),
                 "publicToken" to token,
                 "accessCode" to accessCode,
+                "requestPhotoPaths" to quote.requestPhotoPaths.filter { it.isNotBlank() }.take(4),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
 
@@ -1525,6 +1727,113 @@ class AppRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Loads up to 4 base64 JPEG data URLs submitted by the client for a new quote request. */
+    suspend fun fetchQuoteRequestPhotos(token: String): Result<List<String>> {
+        val path = "publicQuotes/$token/quoteRequestPhotos"
+        return try {
+            val snap = publicQuotesCol()
+                .document(token)
+                .collection("quoteRequestPhotos")
+                .get()
+                .await()
+            val urls = snap.documents
+                .sortedBy { it.id.toIntOrNull() ?: 99 }
+                .mapNotNull { it.getString("dataUrl")?.takeIf { u -> u.startsWith("data:image/") } }
+            Result.success(urls)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Updates the status of a client-submitted quote request (APPROVED or REJECTED). */
+    suspend fun updateQuoteRequestStatus(token: String, status: String): Result<Unit> {
+        val path = "publicQuotes/$token"
+        return try {
+            publicQuotesCol().document(token).update(
+                mapOf(
+                    "quoteRequestStatus" to status.trim(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Deletes temporary photos in publicQuotes/{token}/quoteRequestPhotos after local download or rejection. */
+    suspend fun deleteQuoteRequestPhotos(token: String): Result<Int> {
+        val path = "publicQuotes/$token/quoteRequestPhotos"
+        return try {
+            requireUserId()
+            val snap = publicQuotesCol()
+                .document(token)
+                .collection("quoteRequestPhotos")
+                .get()
+                .await()
+            if (snap.isEmpty) return Result.success(0)
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            Result.success(snap.size())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao limpar fotos em $path: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /** Deletes temporary photos in publicQuotes/{token}/warrantyPhotos after claim resolution. */
+    suspend fun deleteWarrantyClaimPhotos(token: String): Result<Int> {
+        val path = "publicQuotes/$token/warrantyPhotos"
+        return try {
+            requireUserId()
+            val snap = publicQuotesCol()
+                .document(token)
+                .collection("warrantyPhotos")
+                .get()
+                .await()
+            if (snap.isEmpty) return Result.success(0)
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            Result.success(snap.size())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao limpar fotos em $path: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /** Deletes a temporary client-uploaded receipt from publicQuotes/{token}/advanceReceipts/{receiptId}. */
+    suspend fun deleteAdvanceReceipt(token: String, receiptId: String = "receipt"): Result<Boolean> {
+        val path = "publicQuotes/$token/advanceReceipts/$receiptId"
+        return try {
+            requireUserId()
+            val ref = publicQuotesCol()
+                .document(token)
+                .collection("advanceReceipts")
+                .document(receiptId)
+            val exists = ref.get().await().exists()
+            if (!exists) return Result.success(false)
+            ref.delete().await()
+            Result.success(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Falha ao limpar comprovante em $path: ${e.message}")
             Result.failure(e)
         }
     }

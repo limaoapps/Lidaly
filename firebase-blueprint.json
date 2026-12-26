@@ -11,6 +11,9 @@
         "trade": { "type": "string", "description": "Área de atuação (Eletricista, Encanador, etc.)" },
         "document": { "type": "string", "description": "CPF ou CNPJ do profissional" },
         "phone": { "type": "string", "description": "Telefone/WhatsApp comercial" },
+        "sectors": { "type": "array", "description": "Setores de atuação escolhidos pelo profissional (máx. 3)" },
+        "onboardingCompleted": { "type": "boolean", "description": "Indica se o formulário inicial de cadastro foi concluído" },
+        "publicSlug": { "type": "string", "description": "Identificador público permanente da empresa para o link de solicitação de orçamento" },
         "plan": { "type": "string", "enum": ["FREE", "PRO"], "description": "Plano SaaS ativo" },
         "logoPath": { "type": "string", "description": "Caminho local opcional da logo própria" },
         "nextOsNumber": { "type": "integer", "description": "Sequencial automático para gerar OS #0001" },
@@ -106,6 +109,7 @@
         "accessCode": { "type": "string", "description": "Senha exclusiva de 5 dígitos armazenada apenas no documento privado do profissional" },
         "scheduledDate": { "type": "string", "description": "Data agendada na aprovação dd/MM/yyyy" },
         "scheduledTime": { "type": "string", "description": "Hora agendada na aprovação HH:mm" },
+        "requestPhotoPaths": { "type": "array", "description": "Caminhos locais das fotos enviadas pelo cliente no pedido de orçamento (máx. 4)" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp via FieldValue.serverTimestamp()" }
       },
@@ -194,6 +198,14 @@
         "finalReceiptStatus": { "type": "string", "enum": ["", "PENDING_REVIEW", "CONFIRMED", "REJECTED"], "description": "Status de conferência do comprovante do saldo restante" },
         "finalReceiptName": { "type": "string", "description": "Nome do arquivo de comprovante do restante" },
         "finalReceiptMime": { "type": "string", "description": "MIME type do comprovante do restante" },
+        "businessSectors": { "type": "array", "description": "Setores de atuação do profissional para filtrar solicitações de orçamento (máx. 3)" },
+        "quoteRequestStatus": { "type": "string", "enum": ["", "OPEN", "APPROVED", "REJECTED"], "description": "Status do pedido de novo orçamento enviado pelo cliente" },
+        "quoteRequestId": { "type": "string", "description": "Identificador do pedido de novo orçamento" },
+        "quoteRequestTitle": { "type": "string", "description": "Título/problema informado pelo cliente" },
+        "quoteRequestSector": { "type": "string", "description": "Setor escolhido pelo cliente" },
+        "quoteRequestDescription": { "type": "string", "description": "Descrição detalhada do pedido de orçamento" },
+        "quoteRequestDate": { "type": "string", "description": "Data/hora do envio do pedido" },
+        "quoteRequestPhotoCount": { "type": "integer", "description": "Quantidade de fotos anexadas (0 a 4)" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp de atualização" }
       },
       "required": ["ownerUid", "quoteId", "quoteNumber", "clientName", "serviceType", "totalValue", "status", "workDays", "startHour", "endHour", "slotIntervalMinutes", "bookedSlots", "accessCodeHash", "updatedAt"]
@@ -244,6 +256,42 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp via FieldValue.serverTimestamp()" }
       },
       "required": ["userId", "osNumber", "osSequence", "clientId", "clientName", "clientPhone", "clientAddress", "serviceType", "description", "closedValue", "scheduledDate", "yearMonth", "status", "paymentStatus", "beforePhotoPaths", "afterPhotoPaths", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Perfil público permanente da empresa exibido na página aberta de solicitação de orçamento",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "UID do profissional proprietário" },
+        "businessName": { "type": "string", "description": "Nome fantasia da empresa" },
+        "businessTrade": { "type": "string", "description": "Especialidade/resumo dos setores" },
+        "businessPhone": { "type": "string", "description": "WhatsApp comercial" },
+        "businessAddress": { "type": "string", "description": "Endereço/base de atendimento" },
+        "businessSectors": { "type": "array", "description": "Setores de atuação configurados (máx. 3)" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp de atualização" }
+      },
+      "required": ["ownerUid", "businessName", "businessTrade", "businessPhone", "businessAddress", "businessSectors", "updatedAt"]
+    },
+    "PublicQuoteRequest": {
+      "title": "PublicQuoteRequest",
+      "description": "Pedido de orçamento enviado por cliente novo ou antigo pela página pública aberta (sem senha)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "UID do profissional destinatário" },
+        "publicSlug": { "type": "string", "description": "Slug público da empresa" },
+        "clientName": { "type": "string", "description": "Nome informado pelo cliente" },
+        "clientPhone": { "type": "string", "description": "WhatsApp/telefone informado pelo cliente" },
+        "clientAddress": { "type": "string", "description": "Endereço/bairro opcional" },
+        "title": { "type": "string", "description": "Título do problema" },
+        "sector": { "type": "string", "description": "Setor escolhido dentre os setores da empresa" },
+        "description": { "type": "string", "description": "Descrição detalhada do pedido" },
+        "photoCount": { "type": "integer", "description": "Quantidade de fotos anexadas (0 a 4)" },
+        "status": { "type": "string", "enum": ["OPEN", "APPROVED", "REJECTED"], "description": "Status do pedido" },
+        "createdAtLabel": { "type": "string", "description": "Data/hora formatada do envio" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp de criação" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp de atualização" }
+      },
+      "required": ["ownerUid", "publicSlug", "clientName", "clientPhone", "title", "sector", "description", "photoCount", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -285,6 +333,20 @@
     },
     "/publicQuotes/{token}/advanceReceipts/{receiptId}": {
       "description": "Comprovante de pagamento de sinal enviado pelo cliente (imagem ou PDF) aguardando conferência do profissional"
+    },
+    "/publicQuotes/{token}/quoteRequestPhotos/{photoId}": {
+      "description": "Fotos enviadas pelo cliente ao solicitar novo orçamento pela página pública (até 4 fotos JPEG)"
+    },
+    "/publicProfiles/{slug}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Perfil público permanente da empresa para o link aberto de solicitação de orçamento"
+    },
+    "/publicQuoteRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PublicQuoteRequest" },
+      "description": "Pedidos de orçamento recebidos pelo link público aberto (leitura/gestão exclusiva do proprietário)"
+    },
+    "/publicQuoteRequests/{requestId}/photos/{photoId}": {
+      "description": "Fotos JPEG enviadas no pedido público aberto (até 4 fotos; leitura exclusiva do proprietário)"
     }
   }
 }

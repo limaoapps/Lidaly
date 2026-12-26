@@ -15,6 +15,7 @@ import com.example.data.FinanceSummary
 import com.example.data.PaymentStatus
 import com.example.data.PlanType
 import com.example.data.PublicQuote
+import com.example.data.PublicQuoteRequest
 import com.example.data.Quote
 import com.example.data.QuoteStatus
 import com.example.data.ScheduleConfig
@@ -119,11 +120,23 @@ class MainViewModel(
                 initialValue = emptyList(),
             )
 
+    val publicQuoteRequestsState: StateFlow<List<PublicQuoteRequest>> =
+        repository.observePublicQuoteRequests(currentUserId)
+            .catch { emit(emptyList()) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList(),
+            )
+
+    private var lastSyncedPublicProfileKey: String = ""
+
     private val syncingQuoteIds = mutableSetOf<String>()
     private val lastSyncedRescheduleByOs = mutableMapOf<String, String>()
     private val syncedPublicWorkOrderKey = mutableMapOf<String, String>()
     private val syncedAdvanceReceiptByOs = mutableMapOf<String, String>()
     private val syncedFinalPaymentByOs = mutableMapOf<String, String>()
+    private val cleanedCloudKeys = mutableSetOf<String>()
 
     val financeSummary: StateFlow<FinanceSummary> = combine(
         _selectedMonth,
@@ -172,6 +185,17 @@ class MainViewModel(
         viewModelScope.launch {
             repository.ensureProfileExists(initialDisplayName).onFailure {
                 _events.emit("Não foi possível inicializar seu perfil: ${it.localizedMessage}")
+            }
+        }
+        // Keep permanent publicProfiles/{slug} in sync with owner business data and sectors
+        viewModelScope.launch {
+            profileState.collect { st ->
+                val p = (st as? UiState.Success)?.data ?: return@collect
+                val key = "${p.publicSlug}|${p.businessName}|${p.ownerName}|${p.trade}|${p.phone}|${p.address}|${p.sectors.joinToString(",")}"
+                if (key != lastSyncedPublicProfileKey) {
+                    lastSyncedPublicProfileKey = key
+                    repository.ensurePublicProfileSynced(p)
+                }
             }
         }
         // Auto-sync external client approvals/rejections, reschedules, and OS warranty state on public links
@@ -230,6 +254,9 @@ class MainViewModel(
                                 paymentReceiptMime = storedReceipt?.mimeType ?: pub.advanceReceiptMime.takeIf { it.isNotBlank() },
                             )
                                 .onSuccess {
+                                    if (storedReceipt != null) {
+                                        repository.deleteAdvanceReceipt(pub.id, "receipt")
+                                    }
                                     val timeLabel = if (t.isNotBlank()) " às $t" else ""
                                     val advNote = if (pub.advancePaymentAmount > 0.0) {
                                         " Sinal informado: ${BrazilUtils.formatCurrency(pub.advancePaymentAmount)} (${pub.advancePaymentPercent}%) — confira o comprovante na OS."
@@ -316,6 +343,7 @@ class MainViewModel(
                                             receiptMime = stored.mimeType,
                                             preserveStatus = preserve,
                                         ).onSuccess {
+                                            repository.deleteAdvanceReceipt(pub.id, "receipt")
                                             if (isReuploadedAfterReject) {
                                                 _events.emit("Novo comprovante de sinal enviado por ${linkedOs.clientName} (${linkedOs.osNumber})! Confira na OS.")
                                             }
@@ -365,6 +393,7 @@ class MainViewModel(
                                                     finalReceiptName = stored.displayName,
                                                     finalReceiptMime = stored.mimeType,
                                                 ).onSuccess {
+                                                    repository.deleteAdvanceReceipt(pub.id, "final_receipt")
                                                     if (wasRejectedReupload || isFirstClientFinal) {
                                                         _events.emit("Pagamento restante informado por ${linkedOs.clientName} (${linkedOs.osNumber})! Confira o comprovante na OS.")
                                                     }
@@ -834,6 +863,7 @@ class MainViewModel(
             repository.updateWarrantyClaimStatus(token, status)
                 .onSuccess {
                     val label = if (status == "RESOLVED") {
+                        repository.deleteWarrantyClaimPhotos(token)
                         "Acionamento marcado como resolvido!"
                     } else {
                         "Acionamento marcado em atendimento!"
@@ -850,6 +880,154 @@ class MainViewModel(
 
     suspend fun loadWarrantyPhotos(token: String): Result<List<String>> =
         repository.fetchWarrantyClaimPhotos(token)
+
+    suspend fun loadQuoteRequestPhotos(token: String): Result<List<String>> =
+        repository.fetchQuoteRequestPhotos(token)
+
+    fun updateQuoteRequestStatus(
+        token: String,
+        status: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateQuoteRequestStatus(token, status)
+                .onSuccess {
+                    val label = if (status == "REJECTED") {
+                        repository.deleteQuoteRequestPhotos(token)
+                        "Solicitação de orçamento recusada."
+                    } else {
+                        "Solicitação de orçamento aprovada!"
+                    }
+                    _events.emit(label)
+                    onSuccess()
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao atualizar solicitação de orçamento.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun approveQuoteRequestAndPrepareForm(
+        pub: PublicQuote,
+        onReady: (savedPhotoPaths: List<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val savedPaths = mutableListOf<String>()
+            if (pub.quoteRequestPhotoCount > 0 && appContext != null) {
+                val dataUrls = repository.fetchQuoteRequestPhotos(pub.id).getOrNull().orEmpty()
+                dataUrls.take(4).forEachIndexed { idx, dataUrl ->
+                    FileStorageHelper.saveDataUrlImageToPrivateStorage(
+                        context = appContext,
+                        dataUrl = dataUrl,
+                        subDir = "quote_requests",
+                        uniqueKey = "${pub.id}_${pub.quoteRequestId.orEmpty()}_$idx",
+                    ).onSuccess { savedPaths.add(it) }
+                }
+            }
+            repository.updateQuoteRequestStatus(pub.id, "APPROVED")
+                .onSuccess {
+                    repository.deleteQuoteRequestPhotos(pub.id)
+                    _events.emit("Solicitação aprovada! Preencha materiais e valores do orçamento.")
+                    onReady(savedPaths)
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao aprovar solicitação.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    suspend fun loadStandaloneRequestPhotos(requestId: String): Result<List<String>> =
+        repository.fetchStandaloneQuoteRequestPhotos(requestId)
+
+    fun updateStandaloneRequestStatus(
+        requestId: String,
+        status: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateStandaloneQuoteRequestStatus(requestId, status)
+                .onSuccess {
+                    val label = if (status == "REJECTED") {
+                        repository.deleteStandaloneQuoteRequestPhotos(requestId)
+                        "Solicitação recusada."
+                    } else {
+                        "Solicitação aprovada!"
+                    }
+                    _events.emit(label)
+                    onSuccess()
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao atualizar solicitação.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun approveStandaloneRequestAndPrepareForm(
+        req: PublicQuoteRequest,
+        existingClients: List<Client>,
+        onReady: (clientId: String?, savedPhotoPaths: List<String>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val savedPaths = mutableListOf<String>()
+            if (req.photoCount > 0 && appContext != null) {
+                val dataUrls = repository.fetchStandaloneQuoteRequestPhotos(req.id).getOrNull().orEmpty()
+                dataUrls.take(4).forEachIndexed { idx, dataUrl ->
+                    FileStorageHelper.saveDataUrlImageToPrivateStorage(
+                        context = appContext,
+                        dataUrl = dataUrl,
+                        subDir = "quote_requests",
+                        uniqueKey = "${req.id}_$idx",
+                    ).onSuccess { savedPaths.add(it) }
+                }
+            }
+
+            // Match existing client by phone digits or exact name
+            val reqPhoneDigits = BrazilUtils.onlyDigits(req.clientPhone)
+            val matchedClient = existingClients.firstOrNull { c ->
+                val cDigits = BrazilUtils.onlyDigits(c.phone)
+                val phoneMatch = reqPhoneDigits.length >= 8 && cDigits.length >= 8 &&
+                    cDigits.takeLast(8) == reqPhoneDigits.takeLast(8)
+                val nameMatch = c.fullName.trim().equals(req.clientName.trim(), ignoreCase = true)
+                phoneMatch || nameMatch
+            }
+
+            var resolvedClientId = matchedClient?.id
+            if (resolvedClientId == null && canAddClient()) {
+                val safePhone = BrazilUtils.onlyDigits(req.clientPhone).take(11).let {
+                    if (it.length >= 10) it else req.clientPhone.trim().padEnd(10, '0').take(20)
+                }
+                val newClient = Client(
+                    fullName = req.clientName.trim().take(120),
+                    phone = safePhone,
+                    street = req.clientAddress.trim().ifBlank { "Endereço a combinar" }.take(160),
+                    notes = "Cadastrado automaticamente via link público",
+                )
+                repository.saveClient(newClient).onSuccess { newId ->
+                    resolvedClientId = newId
+                }
+            } else if (resolvedClientId == null) {
+                _events.emit("Limite de clientes do Plano Grátis atingido — selecione um cliente manualmente.")
+            }
+
+            repository.updateStandaloneQuoteRequestStatus(req.id, "APPROVED")
+                .onSuccess {
+                    repository.deleteStandaloneQuoteRequestPhotos(req.id)
+                    _events.emit("Pedido aprovado! Complete os materiais e valores do orçamento.")
+                    onReady(resolvedClientId, savedPaths)
+                }
+                .onFailure {
+                    _events.emit(it.localizedMessage ?: "Erro ao aprovar pedido.")
+                }
+            _isBusy.value = false
+        }
+    }
 
     fun registerPayment(os: WorkOrder, amountPaidNow: Double) {
         if (os.statusEnum != WorkOrderStatus.COMPLETED) {
@@ -885,6 +1063,9 @@ class MainViewModel(
                 .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
             repository.confirmWorkOrderAdvancePayment(os, linkedQuote?.publicToken)
                 .onSuccess { newStatus ->
+                    linkedQuote?.publicToken?.takeIf { it.isNotBlank() }?.let { token ->
+                        repository.deleteAdvanceReceipt(token, "receipt")
+                    }
                     val advStr = BrazilUtils.formatCurrency(os.advancePaymentAmount)
                     val msg = if (newStatus == PaymentStatus.RECEIVED) {
                         "Sinal de $advStr conferido e quitado (${os.osNumber})!"
@@ -907,6 +1088,9 @@ class MainViewModel(
             syncedAdvanceReceiptByOs.remove(os.id)
             repository.rejectWorkOrderAdvanceReceipt(os, token)
                 .onSuccess {
+                    token?.takeIf { it.isNotBlank() }?.let { t ->
+                        repository.deleteAdvanceReceipt(t, "receipt")
+                    }
                     _events.emit("Comprovante recusado. O cliente pode reenviar um comprovante válido pelo link.")
                     onRejected(token)
                 }
@@ -922,6 +1106,9 @@ class MainViewModel(
                 .firstOrNull { (!os.quoteId.isNullOrBlank() && it.id == os.quoteId) || it.linkedOsId == os.id }
             repository.confirmWorkOrderFinalPayment(os, linkedQuote?.publicToken)
                 .onSuccess { newStatus ->
+                    linkedQuote?.publicToken?.takeIf { it.isNotBlank() }?.let { token ->
+                        repository.deleteAdvanceReceipt(token, "final_receipt")
+                    }
                     val paidNowStr = BrazilUtils.formatCurrency(os.finalPaymentAmount.takeIf { it > 0.0 } ?: os.remainingAmount)
                     val msg = if (newStatus == PaymentStatus.RECEIVED) {
                         "Restante de $paidNowStr confirmado! ${os.osNumber} quitada como RECEBIDO."
@@ -944,6 +1131,9 @@ class MainViewModel(
             syncedFinalPaymentByOs.remove(os.id)
             repository.rejectWorkOrderFinalReceipt(os, token)
                 .onSuccess {
+                    token?.takeIf { it.isNotBlank() }?.let { t ->
+                        repository.deleteAdvanceReceipt(t, "final_receipt")
+                    }
                     _events.emit("Comprovante do restante recusado. O cliente pode reenviar pelo link.")
                     onRejected(token)
                 }
@@ -1072,16 +1262,57 @@ class MainViewModel(
         pixKeyType: String,
         plan: PlanType,
         logoPath: String?,
+        sectors: List<String>? = null,
         onSaved: () -> Unit = {},
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.updateProfile(businessName, ownerName, trade, document, phone, address, pixKey, pixKeyType, plan, logoPath)
+            repository.updateProfile(
+                businessName = businessName,
+                ownerName = ownerName,
+                trade = trade,
+                document = document,
+                phone = phone,
+                address = address,
+                pixKey = pixKey,
+                pixKeyType = pixKeyType,
+                plan = plan,
+                logoPath = logoPath,
+                sectors = sectors,
+            )
                 .onSuccess {
                     _events.emit("Perfil salvo com sucesso!")
                     onSaved()
                 }
                 .onFailure { _events.emit(it.localizedMessage ?: "Erro ao salvar perfil.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun completeOnboarding(
+        businessName: String,
+        ownerName: String,
+        phone: String,
+        address: String,
+        sectors: List<String>,
+        logoPath: String?,
+        onSaved: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.completeOnboarding(
+                businessName = businessName,
+                ownerName = ownerName,
+                phone = phone,
+                address = address,
+                sectors = sectors,
+                logoPath = logoPath,
+            )
+                .onSuccess {
+                    _events.emit("Configuração inicial concluída! Bem-vindo ao Lidaly.")
+                    onSaved()
+                }
+                .onFailure { _events.emit(it.localizedMessage ?: "Erro ao salvar cadastro inicial.") }
             _isBusy.value = false
         }
     }
@@ -1152,6 +1383,84 @@ class MainViewModel(
                 _events.emit(it.localizedMessage ?: "Erro ao voltar ao Plano Grátis.")
             }
             _isBusy.value = false
+        }
+    }
+
+    fun cleanupProcessedCloudMedia(
+        manual: Boolean = false,
+        onComplete: (deletedCount: Int) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            var deletedCount = 0
+            val quotes = (quotesState.value as? UiState.Success)?.data.orEmpty()
+            val workOrders = (workOrdersState.value as? UiState.Success)?.data.orEmpty()
+            val osById = workOrders.associateBy { it.id }
+            val osByQuoteId = workOrders.filter { !it.quoteId.isNullOrBlank() }.associateBy { it.quoteId!! }
+            val quotesById = quotes.associateBy { it.id }
+
+            publicQuoteRequestsState.value.forEach { req ->
+                if ((req.status == "APPROVED" || req.status == "REJECTED") && req.photoCount > 0) {
+                    val key = "standalone_${req.id}_${req.status}"
+                    if (manual || cleanedCloudKeys.add(key)) {
+                        deletedCount += repository.deleteStandaloneQuoteRequestPhotos(req.id).getOrDefault(0)
+                    }
+                }
+            }
+
+            publicQuotesState.value.forEach { pub ->
+                val qStatus = pub.quoteRequestStatus.orEmpty()
+                if ((qStatus == "APPROVED" || qStatus == "REJECTED") && pub.quoteRequestPhotoCount > 0) {
+                    val key = "qr_${pub.id}_${pub.quoteRequestId.orEmpty()}_$qStatus"
+                    if (manual || cleanedCloudKeys.add(key)) {
+                        deletedCount += repository.deleteQuoteRequestPhotos(pub.id).getOrDefault(0)
+                    }
+                }
+                if (pub.warrantyClaimStatus == "RESOLVED" && pub.warrantyClaimPhotoCount > 0) {
+                    val key = "wc_${pub.id}_${pub.warrantyClaimId.orEmpty()}"
+                    if (manual || cleanedCloudKeys.add(key)) {
+                        deletedCount += repository.deleteWarrantyClaimPhotos(pub.id).getOrDefault(0)
+                    }
+                }
+
+                val linkedQuote = quotesById[pub.quoteId]
+                val linkedOs = linkedQuote?.linkedOsId?.takeIf { it.isNotBlank() }?.let { osById[it] }
+                    ?: osByQuoteId[pub.quoteId]
+
+                val advanceProcessed = pub.advanceReceiptEnum == AdvanceReceiptStatus.CONFIRMED ||
+                    pub.advanceReceiptEnum == AdvanceReceiptStatus.REJECTED ||
+                    (linkedOs != null && !linkedOs.paymentReceiptPath.isNullOrBlank() &&
+                        java.io.File(linkedOs.paymentReceiptPath).exists())
+                if (pub.advancePaymentAmount > 0.0 && advanceProcessed) {
+                    val key = "adv_${pub.id}_${pub.advanceReceiptStatus}_${pub.advanceReceiptName}"
+                    if (manual || cleanedCloudKeys.add(key)) {
+                        if (repository.deleteAdvanceReceipt(pub.id, "receipt").getOrDefault(false)) {
+                            deletedCount++
+                        }
+                    }
+                }
+
+                val finalProcessed = pub.finalReceiptEnum == AdvanceReceiptStatus.CONFIRMED ||
+                    pub.finalReceiptEnum == AdvanceReceiptStatus.REJECTED ||
+                    (linkedOs != null && !linkedOs.finalReceiptPath.isNullOrBlank() &&
+                        java.io.File(linkedOs.finalReceiptPath).exists())
+                if (pub.finalPaymentAmount > 0.0 && finalProcessed) {
+                    val key = "fin_${pub.id}_${pub.finalReceiptStatus}_${pub.finalReceiptName}"
+                    if (manual || cleanedCloudKeys.add(key)) {
+                        if (repository.deleteAdvanceReceipt(pub.id, "final_receipt").getOrDefault(false)) {
+                            deletedCount++
+                        }
+                    }
+                }
+            }
+
+            if (manual) {
+                if (deletedCount > 0) {
+                    _events.emit("Limpeza concluída: $deletedCount arquivo(s) temporário(s) removido(s) da nuvem.")
+                } else {
+                    _events.emit("A nuvem já está limpa! Nenhum arquivo temporário pendente.")
+                }
+            }
+            onComplete(deletedCount)
         }
     }
 
