@@ -1434,3 +1434,86 @@ test("PublicQuoteRequests allows open valid submit with photos, enforces sectors
   );
 });
 
+test("Client PJ supports full company fields, formatted 18-char CNPJ, and rejects invalid clientType", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = nowPast();
+
+  // Valid PJ client creation with 18-char formatted CNPJ & corporate fields
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("clients").doc("client_pj_ok").set({
+      userId: ALICE_UID,
+      clientType: "PJ",
+      fullName: "Construtora Horizonte Ltda",
+      tradeName: "Horizonte Engenharia",
+      cpf: "11.222.333/0001-81",
+      stateRegistration: "110.042.490.114",
+      contactPerson: "Carlos Mendes",
+      phone: "(11) 3344-5566",
+      secondaryPhone: "(11) 98877-6655",
+      cep: "01310-100",
+      street: "Av. Paulista",
+      number: "1000",
+      neighborhood: "Bela Vista",
+      city: "São Paulo",
+      state: "SP",
+      email: "contato@horizonte.com.br",
+      photoPath: "",
+      notes: "Portaria de serviço até 17h",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner can update PJ fields
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("clients").doc("client_pj_ok").update({
+      contactPerson: "Ana Paula",
+      secondaryPhone: "(11) 97777-1234",
+      updatedAt: new Date(Date.now() - 30),
+    })
+  );
+
+  // Bob CANNOT read or update Alice's PJ client
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("clients").doc("client_pj_ok").get());
+
+  // Invalid clientType must FAIL
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("clients").doc("client_bad_type").set({
+      userId: ALICE_UID,
+      clientType: "MEI",
+      fullName: "Empresa Teste",
+      cpf: "11.222.333/0001-81",
+      phone: "(11) 3344-5566",
+      cep: "",
+      street: "Rua Central",
+      number: "10",
+      neighborhood: "",
+      city: "",
+      state: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // CNPJ longer than 18 formatted chars must FAIL
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("clients").doc("client_bad_cnpj_len").set({
+      userId: ALICE_UID,
+      clientType: "PJ",
+      fullName: "Empresa Teste",
+      cpf: "11.222.333/0001-819",
+      phone: "(11) 3344-5566",
+      cep: "",
+      street: "Rua Central",
+      number: "10",
+      neighborhood: "",
+      city: "",
+      state: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+

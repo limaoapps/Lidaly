@@ -30,7 +30,10 @@ import com.example.data.WorkOrderServiceMode
 import com.example.data.WorkOrderStatus
 import com.example.util.BrazilUtils
 import com.example.util.FileStorageHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1317,72 +1320,77 @@ class MainViewModel(
         }
     }
 
-    private fun futureIsoDate(days: Int): String {
-        val cal = java.util.Calendar.getInstance()
-        cal.add(java.util.Calendar.DAY_OF_YEAR, days)
-        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
-    }
-
-    fun activateProTrial(email: String) {
-        val p = currentProfile()
-        if (p.trialUsed) {
-            emitMessage("O teste grátis de 7 dias já foi utilizado neste e-mail.")
+    fun syncPlaySubscriptionActive(email: String) {
+        val loaded = (profileState.value as? UiState.Success)?.data ?: return
+        val cleanEmail = email.trim().ifBlank { loaded.subscriptionEmail }
+        if (loaded.planType == PlanType.PRO && loaded.subscriptionExpiresAt.isBlank() && loaded.subscriptionEmail == cleanEmail) {
             return
         }
-        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
-        val expiresAt = futureIsoDate(TRIAL_DURATION_DAYS)
         viewModelScope.launch {
-            _isBusy.value = true
             repository.updateSubscription(
                 plan = PlanType.PRO,
                 subscriptionEmail = cleanEmail,
-                subscriptionExpiresAt = expiresAt,
+                subscriptionExpiresAt = "",
                 trialUsed = true,
-            ).onSuccess {
-                _events.emit("Teste grátis de 7 dias ativado! Tudo do Lidaly Pro liberado para $cleanEmail.")
-            }.onFailure {
-                _events.emit(it.localizedMessage ?: "Erro ao ativar teste grátis.")
+            ).onFailure {
+                Log.w(TAG, "Falha ao sincronizar plano PRO: ${it.message}")
             }
-            _isBusy.value = false
         }
     }
 
-    fun activateProPlan(email: String) {
-        val p = currentProfile()
-        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
-        val expiresAt = futureIsoDate(MONTHLY_DURATION_DAYS)
+    fun syncPlaySubscriptionInactive(email: String = "") {
+        val loaded = (profileState.value as? UiState.Success)?.data ?: return
+        if (loaded.planType != PlanType.PRO) return
+        val cleanEmail = email.trim().ifBlank { loaded.subscriptionEmail }
         viewModelScope.launch {
-            _isBusy.value = true
-            repository.updateSubscription(
-                plan = PlanType.PRO,
-                subscriptionEmail = cleanEmail,
-                subscriptionExpiresAt = expiresAt,
-                trialUsed = p.trialUsed,
-            ).onSuccess {
-                _events.emit("Lidaly Pro ativado por 30 dias ($PRO_MONTHLY_PRICE_LABEL) para $cleanEmail!")
-            }.onFailure {
-                _events.emit(it.localizedMessage ?: "Erro ao ativar Lidaly Pro.")
-            }
-            _isBusy.value = false
-        }
-    }
-
-    fun switchToFreePlan(email: String = "") {
-        val p = currentProfile()
-        val cleanEmail = email.trim().ifBlank { p.subscriptionEmail }
-        viewModelScope.launch {
-            _isBusy.value = true
             repository.updateSubscription(
                 plan = PlanType.FREE,
                 subscriptionEmail = cleanEmail,
                 subscriptionExpiresAt = "",
-                trialUsed = p.trialUsed,
-            ).onSuccess {
-                _events.emit("Conta alterada para o Plano Grátis.")
-            }.onFailure {
-                _events.emit(it.localizedMessage ?: "Erro ao voltar ao Plano Grátis.")
+                trialUsed = loaded.trialUsed,
+            ).onFailure {
+                Log.w(TAG, "Falha ao sincronizar retorno ao plano grátis: ${it.message}")
             }
-            _isBusy.value = false
+        }
+    }
+
+    fun deleteAccountCompletely(
+        onReauthRequested: suspend () -> Result<Unit>,
+        onBeforeSignOutCleanup: suspend () -> Unit,
+        onComplete: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val reauth = onReauthRequested()
+                if (reauth.isFailure) {
+                    _events.emit(reauth.exceptionOrNull()?.localizedMessage ?: "Confirme sua conta Google para excluir.")
+                    return@launch
+                }
+
+                val cloudDelete = repository.deleteAllUserCloudData()
+                if (cloudDelete.isFailure) {
+                    _events.emit(
+                        cloudDelete.exceptionOrNull()?.localizedMessage
+                            ?: "Erro ao remover dados na nuvem. Tente novamente."
+                    )
+                    return@launch
+                }
+
+                onBeforeSignOutCleanup()
+
+                val user = Firebase.auth.currentUser
+                if (user != null) {
+                    user.delete().await()
+                }
+                onComplete()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.emit(e.localizedMessage ?: "Erro ao excluir conta. Tente novamente.")
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 

@@ -105,8 +105,9 @@ fun ProfileScreen(
         sectors: List<String>,
     ) -> Unit,
     onOpenProUpgrade: () -> Unit,
-    onSwitchToFree: () -> Unit,
+    onManageSubscription: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
     onMessage: (String) -> Unit,
     publicIntakeUrl: String = "",
 ) {
@@ -270,8 +271,8 @@ fun ProfileScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (profile.isPro) {
-                        TextButton(onClick = onSwitchToFree) {
-                            Text("Voltar para Plano Grátis (teste)", color = Color(0xFFFDE68A))
+                        TextButton(onClick = onManageSubscription) {
+                            Text("Gerenciar assinatura na Play Store", color = Color(0xFFFDE68A))
                         }
                     } else {
                         Button(
@@ -727,9 +728,23 @@ fun ProfileScreen(
                 .height(50.dp)
                 .testTag("sign_out_button"),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
-            Text("Sair da conta Google", color = MaterialTheme.colorScheme.error)
+            Text("Sair da conta Google")
+        }
+
+        TextButton(
+            onClick = onDeleteAccount,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("profile_delete_account_button"),
+        ) {
+            Text(
+                text = "Excluir minha conta e todos os dados",
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
 
         Spacer(Modifier.height(20.dp))

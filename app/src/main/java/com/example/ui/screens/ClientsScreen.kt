@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.AppLockGuard
 import com.example.data.Client
+import com.example.data.ClientType
 import com.example.data.ViaCepResponse
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ProtectedDeleteDialog
@@ -87,6 +94,7 @@ import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.WhatsAppGreen
 import com.example.util.BrazilUtils
 import com.example.util.CepVisualTransformation
+import com.example.util.CnpjVisualTransformation
 import com.example.util.CpfVisualTransformation
 import com.example.util.FileStorageHelper
 import com.example.util.PhoneVisualTransformation
@@ -109,12 +117,19 @@ fun ClientsScreen(
     var deleteCandidate by remember { mutableStateOf<Client?>(null) }
 
     val filtered = remember(clients, searchQuery) {
-        if (searchQuery.isBlank()) clients
+        val q = searchQuery.trim()
+        val qDigits = BrazilUtils.onlyDigits(q)
+        if (q.isEmpty()) clients
         else clients.filter {
-            it.fullName.contains(searchQuery, ignoreCase = true) ||
-                it.cpf.contains(searchQuery) ||
-                it.city.contains(searchQuery, ignoreCase = true) ||
-                it.phone.contains(searchQuery)
+            it.fullName.contains(q, ignoreCase = true) ||
+                it.tradeName.contains(q, ignoreCase = true) ||
+                it.contactPerson.contains(q, ignoreCase = true) ||
+                it.cpf.contains(q, ignoreCase = true) ||
+                (qDigits.isNotEmpty() && BrazilUtils.onlyDigits(it.cpf).contains(qDigits)) ||
+                it.city.contains(q, ignoreCase = true) ||
+                it.phone.contains(q) ||
+                it.secondaryPhone.contains(q) ||
+                (qDigits.isNotEmpty() && (BrazilUtils.onlyDigits(it.phone).contains(qDigits) || BrazilUtils.onlyDigits(it.secondaryPhone).contains(qDigits)))
         }
     }
 
@@ -128,7 +143,7 @@ fun ClientsScreen(
                 SearchFilterBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
-                    placeholder = "Buscar por nome, CPF, telefone ou cidade",
+                    placeholder = "Buscar por nome, empresa, CPF/CNPJ ou cidade",
                     testTag = "clients_search_input",
                 )
             }
@@ -143,7 +158,7 @@ fun ClientsScreen(
                         icon = Icons.Rounded.People,
                         title = if (clients.isEmpty()) "Nenhum cliente cadastrado" else "Nenhum cliente encontrado",
                         message = if (clients.isEmpty()) {
-                            "Cadastre seus clientes com validação real de CPF e busca automática de endereço pelo ViaCEP."
+                            "Cadastre Pessoa Física ou Jurídica com validação de CPF/CNPJ e busca de endereço pelo ViaCEP."
                         } else {
                             "Tente buscar por outro termo ou cadastre um novo cliente."
                         },
@@ -153,6 +168,7 @@ fun ClientsScreen(
                 }
             } else {
                 items(filtered, key = { it.id }) { client ->
+                    val clientDisplayName = client.displayName()
                     SwipeToDeleteCardContainer(
                         onSwipeToDelete = { deleteCandidate = client },
                         testTag = "client_swipe_${client.id}",
@@ -172,8 +188,8 @@ fun ClientsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                val initials = remember(client.fullName) {
-                                    client.fullName
+                                val initials = remember(clientDisplayName) {
+                                    clientDisplayName
                                         .trim()
                                         .split(Regex("\\s+"))
                                         .filter { it.isNotBlank() }
@@ -191,16 +207,23 @@ fun ClientsScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .clip(CircleShape)
+                                            .clip(if (client.isPjClient()) RoundedCornerShape(12.dp) else CircleShape)
                                             .background(NavyPrimary),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (avatarFile != null) {
                                             AsyncImage(
                                                 model = avatarFile,
-                                                contentDescription = "Foto de ${client.fullName}",
+                                                contentDescription = "Foto de $clientDisplayName",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else if (client.isPjClient()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Business,
+                                                contentDescription = "Pessoa Jurídica",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp),
                                             )
                                         } else {
                                             Text(
@@ -213,15 +236,44 @@ fun ClientsScreen(
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = client.fullName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = clientDisplayName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (client.isPjClient()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = NavyPrimary.copy(alpha = 0.12f),
+                                                ) {
+                                                    Text(
+                                                        text = "PJ",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = NavyPrimary,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (client.isPjClient() && client.tradeName.isNotBlank() && !client.tradeName.equals(client.fullName, ignoreCase = true)) {
+                                            Text(
+                                                text = client.fullName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         val contactLine = buildString {
                                             if (client.cpf.isNotBlank()) {
-                                                append("${BrazilUtils.documentLabel(client.cpf)}: ${BrazilUtils.formatDocument(client.cpf)}  •  ")
+                                                append("${client.documentTag()}: ${client.formattedDocument()}  •  ")
                                             }
                                             append(BrazilUtils.formatPhone(client.phone).ifBlank { client.phone })
                                         }
@@ -232,6 +284,15 @@ fun ClientsScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (client.isPjClient() && client.contactPerson.isNotBlank()) {
+                                            Text(
+                                                text = "Contato: ${client.contactPerson}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                                 Row {
@@ -240,7 +301,7 @@ fun ClientsScreen(
                                             WhatsAppHelper.sendMessage(
                                                 context,
                                                 client.phone,
-                                                "Olá, ${client.fullName}! Aqui é do atendimento profissional.",
+                                                "Olá, $clientDisplayName! Aqui é do atendimento profissional.",
                                             )
                                         },
                                     ) {
@@ -320,9 +381,10 @@ fun ClientsScreen(
     }
 
     deleteCandidate?.let { client ->
+        val label = client.displayName()
         ProtectedDeleteDialog(
-            itemTitle = client.fullName,
-            itemDescription = "Deseja excluir o cliente ${client.fullName}?",
+            itemTitle = label,
+            itemDescription = "Deseja excluir o cliente $label?",
             expectedPassword = deletePassword,
             onConfirmDelete = {
                 onDeleteClient(client)
@@ -348,13 +410,26 @@ fun ClientFormScreen(
     val scope = rememberCoroutineScope()
     val numberFocusRequester = remember { FocusRequester() }
 
+    var clientType by remember(existingClient) {
+        mutableStateOf(
+            existingClient?.let {
+                if (BrazilUtils.onlyDigits(it.cpf).length > 11) ClientType.PJ else it.clientTypeEnum()
+            } ?: ClientType.PF
+        )
+    }
     var fullName by remember(existingClient) { mutableStateOf(existingClient?.fullName.orEmpty()) }
-    var cpfDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cpf.orEmpty())) }
-    var phoneDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.phone.orEmpty())) }
+    var tradeName by remember(existingClient) { mutableStateOf(existingClient?.tradeName.orEmpty()) }
+    var docDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cpf.orEmpty())) }
+    var stateRegistration by remember(existingClient) { mutableStateOf(existingClient?.stateRegistration.orEmpty()) }
+    var contactPerson by remember(existingClient) { mutableStateOf(existingClient?.contactPerson.orEmpty()) }
+    var phoneDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.phone.orEmpty()).take(11)) }
+    var secondaryPhoneDigits by remember(existingClient) {
+        mutableStateOf(BrazilUtils.onlyDigits(existingClient?.secondaryPhone.orEmpty()).take(11))
+    }
     var email by remember(existingClient) { mutableStateOf(existingClient?.email.orEmpty()) }
     var photoPath by remember(existingClient) { mutableStateOf(existingClient?.photoPath) }
     var pendingPhotoDelete by remember { mutableStateOf(false) }
-    var cepDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cep.orEmpty())) }
+    var cepDigits by remember(existingClient) { mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cep.orEmpty()).take(8)) }
     var street by remember(existingClient) { mutableStateOf(existingClient?.street.orEmpty()) }
     var number by remember(existingClient) { mutableStateOf(existingClient?.number.orEmpty()) }
     var neighborhood by remember(existingClient) { mutableStateOf(existingClient?.neighborhood.orEmpty()) }
@@ -382,8 +457,12 @@ fun ClientFormScreen(
         mutableStateOf(BrazilUtils.onlyDigits(existingClient?.cep.orEmpty()))
     }
 
-    val isCpfEntered = cpfDigits.length == 11
-    val isCpfValid = remember(cpfDigits) { BrazilUtils.isValidCpf(cpfDigits) }
+    val isPj = clientType == ClientType.PJ
+    val expectedDocLength = if (isPj) 14 else 11
+    val isDocEntered = docDigits.length == expectedDocLength
+    val isDocValid = remember(docDigits, isPj) {
+        if (isPj) BrazilUtils.isValidCnpj(docDigits) else BrazilUtils.isValidCpf(docDigits)
+    }
 
     // Auto ViaCEP lookup as soon as 8 digits are typed
     LaunchedEffect(cepDigits) {
@@ -421,6 +500,7 @@ fun ClientFormScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -436,7 +516,64 @@ fun ClientFormScreen(
             )
         }
 
-        // Centered optional client photo picker
+        // PF / PJ selector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ClientType.entries.forEach { typeOption ->
+                val selected = clientType == typeOption
+                val tag = if (typeOption == ClientType.PF) "client_type_pf" else "client_type_pj"
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) NavyPrimary else MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        width = if (selected) 0.dp else 1.dp,
+                        color = if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    shadowElevation = if (selected) 2.dp else 0.dp,
+                    onClick = {
+                        if (clientType != typeOption) {
+                            clientType = typeOption
+                            if (typeOption == ClientType.PF && docDigits.length > 11) {
+                                docDigits = ""
+                            }
+                            formError = null
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(tag),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (typeOption == ClientType.PJ) Icons.Rounded.Business else Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = typeOption.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Centered optional client photo / company logo picker
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -450,9 +587,13 @@ fun ClientFormScreen(
             Box(
                 modifier = Modifier
                     .size(92.dp)
-                    .clip(CircleShape)
+                    .clip(if (isPj) RoundedCornerShape(22.dp) else CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
+                    .border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        shape = if (isPj) RoundedCornerShape(22.dp) else CircleShape,
+                    )
                     .clickable {
                         AppLockGuard.allowExternalLaunch()
                         photoPicker.launch(
@@ -465,14 +606,14 @@ fun ClientFormScreen(
                 if (previewFile != null) {
                     AsyncImage(
                         model = previewFile,
-                        contentDescription = "Foto do cliente",
+                        contentDescription = if (isPj) "Logo da empresa" else "Foto do cliente",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = "Adicionar foto do cliente",
+                        imageVector = if (isPj) Icons.Rounded.Business else Icons.Rounded.Person,
+                        contentDescription = if (isPj) "Adicionar logo da empresa" else "Adicionar foto do cliente",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp),
                     )
@@ -493,7 +634,14 @@ fun ClientFormScreen(
                 ) {
                     Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (previewFile != null) "Trocar foto" else "Foto do cliente (opcional)")
+                    Text(
+                        when {
+                            previewFile != null && isPj -> "Trocar logo"
+                            previewFile != null -> "Trocar foto"
+                            isPj -> "Logo da empresa (opcional)"
+                            else -> "Foto do cliente (opcional)"
+                        }
+                    )
                 }
                 if (previewFile != null) {
                     TextButton(
@@ -506,26 +654,178 @@ fun ClientFormScreen(
             }
         }
 
-        OutlinedTextField(
-            value = fullName,
-            onValueChange = { fullName = it; formError = null },
-            label = { Text("Nome completo *") },
-            singleLine = true,
-            colors = appTextFieldColors(),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("client_name_input"),
-        )
+        if (isPj) {
+            OutlinedTextField(
+                value = fullName,
+                onValueChange = { fullName = it; formError = null },
+                label = { Text("Razão Social *") },
+                placeholder = { Text("Ex: Construtora Horizonte Ltda") },
+                leadingIcon = { Icon(Icons.Rounded.Business, contentDescription = null) },
+                singleLine = true,
+                colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_name_input"),
+            )
+
+            OutlinedTextField(
+                value = tradeName,
+                onValueChange = { tradeName = it; formError = null },
+                label = { Text("Nome Fantasia (opcional)") },
+                placeholder = { Text("Ex: Horizonte Engenharia") },
+                singleLine = true,
+                colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_trade_name_input"),
+            )
+
+            OutlinedTextField(
+                value = docDigits,
+                onValueChange = { input ->
+                    docDigits = BrazilUtils.onlyDigits(input).take(14)
+                    formError = null
+                },
+                label = { Text("CNPJ (opcional)") },
+                placeholder = { Text("00.000.000/0000-00") },
+                leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                visualTransformation = CnpjVisualTransformation,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Next,
+                ),
+                singleLine = true,
+                colors = appTextFieldColors(),
+                isError = isDocEntered && !isDocValid,
+                supportingText = {
+                    when {
+                        isDocEntered && !isDocValid -> Text("CNPJ inválido. Confira os 14 dígitos ou deixe em branco.")
+                        isDocEntered && isDocValid -> Text("CNPJ válido!", color = EmeraldSecondary)
+                        docDigits.isNotEmpty() -> Text("Digite todos os 14 dígitos do CNPJ (${docDigits.length}/14).")
+                        else -> Text("Opcional. Se preenchido, validaremos automaticamente.")
+                    }
+                },
+                trailingIcon = {
+                    if (isDocEntered && isDocValid) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "CNPJ válido", tint = EmeraldSecondary)
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_cnpj_input"),
+            )
+
+            OutlinedTextField(
+                value = stateRegistration,
+                onValueChange = { stateRegistration = it.take(30); formError = null },
+                label = { Text("Inscrição Estadual / Municipal (opcional)") },
+                placeholder = { Text("Ex: 110.042.490.114 ou Isento") },
+                singleLine = true,
+                colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_ie_input"),
+            )
+
+            OutlinedTextField(
+                value = contactPerson,
+                onValueChange = { contactPerson = it; formError = null },
+                label = { Text("Responsável / Contato na empresa (opcional)") },
+                placeholder = { Text("Ex: Carlos Mendes (Manutenção)") },
+                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                singleLine = true,
+                colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_contact_person_input"),
+            )
+        } else {
+            OutlinedTextField(
+                value = fullName,
+                onValueChange = { fullName = it; formError = null },
+                label = { Text("Nome completo *") },
+                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                singleLine = true,
+                colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_name_input"),
+            )
+
+            OutlinedTextField(
+                value = docDigits,
+                onValueChange = { input ->
+                    docDigits = BrazilUtils.onlyDigits(input).take(11)
+                    formError = null
+                },
+                label = { Text("CPF (opcional)") },
+                placeholder = { Text("000.000.000-00") },
+                leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                visualTransformation = CpfVisualTransformation,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Next,
+                ),
+                singleLine = true,
+                colors = appTextFieldColors(),
+                isError = isDocEntered && !isDocValid,
+                supportingText = {
+                    when {
+                        isDocEntered && !isDocValid -> Text("CPF inválido. Confira os 11 dígitos ou deixe em branco.")
+                        isDocEntered && isDocValid -> Text("CPF válido!", color = EmeraldSecondary)
+                        docDigits.isNotEmpty() -> Text("Digite todos os 11 dígitos do CPF (${docDigits.length}/11).")
+                        else -> Text("Opcional. Se preenchido, validaremos automaticamente.")
+                    }
+                },
+                trailingIcon = {
+                    if (isDocEntered && isDocValid) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "CPF válido", tint = EmeraldSecondary)
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_cpf_input"),
+            )
+        }
 
         OutlinedTextField(
             value = phoneDigits,
             onValueChange = { phoneDigits = BrazilUtils.onlyDigits(it).take(11); formError = null },
-            label = { Text("Telefone / WhatsApp *") },
+            label = { Text(if (isPj) "Telefone / WhatsApp principal *" else "Telefone / WhatsApp *") },
             placeholder = { Text("(00) 00000-0000") },
+            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
             visualTransformation = PhoneVisualTransformation,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Next,
+            ),
             singleLine = true,
             colors = appTextFieldColors(),
             shape = RoundedCornerShape(14.dp),
@@ -535,12 +835,34 @@ fun ClientFormScreen(
         )
 
         OutlinedTextField(
+            value = secondaryPhoneDigits,
+            onValueChange = { secondaryPhoneDigits = BrazilUtils.onlyDigits(it).take(11); formError = null },
+            label = { Text(if (isPj) "Telefone comercial / secundário (opcional)" else "Telefone secundário (opcional)") },
+            placeholder = { Text("(00) 0000-0000") },
+            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+            visualTransformation = PhoneVisualTransformation,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Next,
+            ),
+            singleLine = true,
+            colors = appTextFieldColors(),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("client_secondary_phone_input"),
+        )
+
+        OutlinedTextField(
             value = email,
             onValueChange = { email = it; formError = null },
-            label = { Text("E-mail (opcional)") },
-            placeholder = { Text("cliente@exemplo.com") },
+            label = { Text(if (isPj) "E-mail corporativo (opcional)" else "E-mail (opcional)") },
+            placeholder = { Text(if (isPj) "contato@empresa.com.br" else "cliente@exemplo.com") },
             leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Next,
+            ),
             singleLine = true,
             colors = appTextFieldColors(),
             shape = RoundedCornerShape(14.dp),
@@ -550,56 +872,15 @@ fun ClientFormScreen(
         )
 
         OutlinedTextField(
-            value = street,
-            onValueChange = { street = it; formError = null },
-            label = { Text("Endereço / Rua *") },
-            placeholder = { Text("Ex: Rua das Flores") },
-            singleLine = true,
-            colors = appTextFieldColors(),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("client_address_input"),
-        )
-
-        OutlinedTextField(
-            value = cpfDigits,
-            onValueChange = { input ->
-                cpfDigits = BrazilUtils.onlyDigits(input).take(11)
-                formError = null
-            },
-            label = { Text("CPF (opcional)") },
-            placeholder = { Text("000.000.000-00") },
-            visualTransformation = CpfVisualTransformation,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            singleLine = true,
-            colors = appTextFieldColors(),
-            isError = isCpfEntered && !isCpfValid,
-            supportingText = {
-                when {
-                    isCpfEntered && !isCpfValid -> Text("CPF inválido. Confira os dígitos ou deixe em branco.")
-                    isCpfEntered && isCpfValid -> Text("CPF válido!", color = EmeraldSecondary)
-                    else -> Text("Opcional. Se preenchido, validaremos automaticamente.")
-                }
-            },
-            trailingIcon = {
-                if (isCpfEntered && isCpfValid) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = "CPF válido", tint = EmeraldSecondary)
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("client_cpf_input"),
-        )
-
-        OutlinedTextField(
             value = cepDigits,
             onValueChange = { cepDigits = BrazilUtils.onlyDigits(it).take(8); formError = null },
             label = { Text("CEP (opcional • ViaCEP automático)") },
             placeholder = { Text("00000-000") },
             visualTransformation = CepVisualTransformation,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Next,
+            ),
             singleLine = true,
             colors = appTextFieldColors(),
             isError = cepError != null,
@@ -614,13 +895,30 @@ fun ClientFormScreen(
                     isSearchingCep -> Text("Buscando endereço no ViaCEP...")
                     cepError != null -> Text(cepError!!, color = MaterialTheme.colorScheme.error)
                     cepSuccess -> Text("Endereço preenchido pelo ViaCEP!", color = EmeraldSecondary)
-                    else -> Text("Opcional. Digite 8 dígitos para autocompletar rua, bairro e cidade.")
+                    else -> Text("Opcional. Digite 8 dígitos para autocompletar logradouro, bairro e cidade.")
                 }
             },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("client_cep_input"),
+        )
+
+        OutlinedTextField(
+            value = street,
+            onValueChange = { street = it; formError = null },
+            label = { Text(if (isPj) "Endereço / Logradouro *" else "Endereço / Rua *") },
+            placeholder = { Text("Ex: Av. Paulista") },
+            singleLine = true,
+            colors = appTextFieldColors(),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = ImeAction.Next,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("client_address_input"),
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -630,7 +928,10 @@ fun ClientFormScreen(
                 label = { Text("Número") },
                 singleLine = true,
                 colors = appTextFieldColors(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next,
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .weight(0.4f)
@@ -643,6 +944,10 @@ fun ClientFormScreen(
                 label = { Text("Bairro") },
                 singleLine = true,
                 colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(0.6f),
             )
@@ -655,16 +960,24 @@ fun ClientFormScreen(
                 label = { Text("Cidade") },
                 singleLine = true,
                 colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(0.7f),
             )
             OutlinedTextField(
                 value = state,
                 onValueChange = { state = it.uppercase().take(2); formError = null },
-                label = { Text("Estado") },
+                label = { Text("UF") },
                 placeholder = { Text("SP") },
                 singleLine = true,
                 colors = appTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    imeAction = ImeAction.Next,
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(0.3f),
             )
@@ -674,7 +987,12 @@ fun ClientFormScreen(
             value = notes,
             onValueChange = { notes = it },
             label = { Text("Observações") },
-            placeholder = { Text("Ponto de referência, melhor horário, portão...") },
+            placeholder = {
+                Text(
+                    if (isPj) "Horário de recebimento, setor responsável, portaria, pedido de compra..."
+                    else "Ponto de referência, melhor horário, portão..."
+                )
+            },
             minLines = 2,
             maxLines = 4,
             colors = appTextFieldColors(),
@@ -702,10 +1020,20 @@ fun ClientFormScreen(
         Button(
             onClick = {
                 when {
-                    fullName.isBlank() -> formError = "Informe o nome completo do cliente."
+                    fullName.isBlank() -> formError = if (isPj) {
+                        "Informe a Razão Social da empresa."
+                    } else {
+                        "Informe o nome completo do cliente."
+                    }
                     phoneDigits.length < 10 -> formError = "Informe um telefone/WhatsApp válido com DDD."
-                    street.isBlank() -> formError = "Informe o endereço do cliente."
-                    cpfDigits.isNotEmpty() && !BrazilUtils.isValidCpf(cpfDigits) ->
+                    secondaryPhoneDigits.isNotEmpty() && secondaryPhoneDigits.length < 10 ->
+                        formError = "Telefone secundário incompleto. Informe com DDD ou deixe em branco."
+                    email.isNotBlank() && !BrazilUtils.isValidEmail(email) ->
+                        formError = "E-mail inválido. Confira o endereço ou deixe em branco."
+                    street.isBlank() -> formError = "Informe o endereço / logradouro."
+                    docDigits.isNotEmpty() && isPj && !BrazilUtils.isValidCnpj(docDigits) ->
+                        formError = "CNPJ inválido! Confira os 14 dígitos ou deixe em branco."
+                    docDigits.isNotEmpty() && !isPj && !BrazilUtils.isValidCpf(docDigits) ->
                         formError = "CPF inválido! Confira os 11 dígitos ou deixe em branco."
                     cepDigits.isNotEmpty() && cepDigits.length != 8 ->
                         formError = "CEP incompleto! Digite os 8 dígitos ou deixe em branco."
@@ -714,9 +1042,14 @@ fun ClientFormScreen(
                     else -> {
                         val client = Client(
                             id = existingClient?.id.orEmpty(),
+                            clientType = clientType.name,
                             fullName = fullName.trim(),
-                            cpf = cpfDigits,
+                            tradeName = if (isPj) tradeName.trim() else "",
+                            cpf = docDigits,
+                            stateRegistration = if (isPj) stateRegistration.trim() else "",
+                            contactPerson = if (isPj) contactPerson.trim() else "",
                             phone = phoneDigits,
+                            secondaryPhone = secondaryPhoneDigits,
                             email = email.trim(),
                             photoPath = photoPath?.takeIf { it.isNotBlank() },
                             cep = cepDigits,
@@ -758,8 +1091,8 @@ fun ClientFormScreen(
 
     if (pendingPhotoDelete) {
         ProtectedDeleteDialog(
-            itemTitle = "foto do cliente",
-            itemDescription = "Deseja remover a foto do cadastro deste cliente?",
+            itemTitle = if (isPj) "logo da empresa" else "foto do cliente",
+            itemDescription = if (isPj) "Deseja remover a logo do cadastro desta empresa?" else "Deseja remover a foto do cadastro deste cliente?",
             expectedPassword = deletePassword,
             onConfirmDelete = {
                 pendingPhotoDelete = false

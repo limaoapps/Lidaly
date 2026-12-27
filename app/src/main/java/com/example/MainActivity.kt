@@ -24,12 +24,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -114,6 +118,7 @@ import com.example.ui.auth.AppLockMode
 import com.example.ui.auth.AppLockScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.performSignOut
+import com.example.ui.auth.reauthenticateWithGoogle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -126,12 +131,14 @@ import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.ClientDetailScreen
 import com.example.ui.screens.ClientFormScreen
 import com.example.ui.screens.ClientsScreen
+import com.example.ui.screens.DeleteAccountDialog
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MoreDestination
 import com.example.ui.screens.MoreScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.PublicQuotePreviewScreen
 import com.example.ui.screens.QuoteFormScreen
@@ -150,10 +157,12 @@ import com.example.ui.theme.EmeraldSecondary
 import com.example.util.BrazilUtils
 import com.example.util.DriveAuthOutcome
 import com.example.util.DriveHttpException
+import com.example.util.FileStorageHelper
 import com.example.util.GoogleDriveBackupManager
 import com.example.util.LocalAlertScheduler
 import com.example.util.NotificationBuilder
 import com.example.util.NotificationTarget
+import com.example.util.PlayBillingManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -252,6 +261,7 @@ private sealed interface SubScreen {
     data object Profile : SubScreen
     data object Settings : SubScreen
     data object Notifications : SubScreen
+    data class PrivacyPolicy(val returnTo: SubScreen = Settings) : SubScreen
     data class ClientDetail(
         val clientId: String,
         val returnTo: SubScreen = ClientsList,
@@ -464,7 +474,43 @@ private fun AutonomoProApp(
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var subScreen by remember { mutableStateOf<SubScreen>(SubScreen.None) }
     var showProDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var deepLinkHandled by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val playBillingManager = remember(currentUserId) {
+        PlayBillingManager(
+            context = context,
+            onProEntitlementDetected = { _, _ ->
+                viewModel.syncPlaySubscriptionActive(userEmail.orEmpty())
+            },
+            onSubscriptionInactiveDetected = {
+                viewModel.syncPlaySubscriptionInactive(userEmail.orEmpty())
+            },
+            onUserMessage = { msg -> viewModel.emitMessage(msg) },
+        )
+    }
+    val billingState by playBillingManager.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(playBillingManager, lifecycleOwner) {
+        playBillingManager.startConnection()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                playBillingManager.refreshPurchases(silent = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playBillingManager.endConnection()
+        }
+    }
+
+    LaunchedEffect(profileState, billingState.hasActivePlaySubscription) {
+        if (profileState is UiState.Success && billingState.hasActivePlaySubscription) {
+            viewModel.syncPlaySubscriptionActive(userEmail.orEmpty())
+        }
+    }
 
     var isDriveBusy by remember { mutableStateOf(false) }
     var isCleanupBusy by remember { mutableStateOf(false) }
@@ -925,14 +971,18 @@ private fun AutonomoProApp(
         SubScreen.Profile -> "Perfil e Plano"
         SubScreen.Settings -> "Configurações"
         SubScreen.Notifications -> "Notificações"
+        is SubScreen.PrivacyPolicy -> "Privacidade e Termos"
         is SubScreen.ClientDetail -> "Detalhes do cliente"
         else -> null
     }
 
     if (moreHubTitle != null) {
         BackHandler {
-            val currentSub = subScreen
-            subScreen = if (currentSub is SubScreen.ClientDetail) currentSub.returnTo else SubScreen.None
+            subScreen = when (val currentSub = subScreen) {
+                is SubScreen.ClientDetail -> currentSub.returnTo
+                is SubScreen.PrivacyPolicy -> currentSub.returnTo
+                else -> SubScreen.None
+            }
         }
     }
 
@@ -1063,8 +1113,11 @@ private fun AutonomoProApp(
                                 navigationIcon = {
                                     IconButton(
                                         onClick = {
-                                            val currentSub = subScreen
-                                            subScreen = if (currentSub is SubScreen.ClientDetail) currentSub.returnTo else SubScreen.None
+                                            subScreen = when (val currentSub = subScreen) {
+                                                is SubScreen.ClientDetail -> currentSub.returnTo
+                                                is SubScreen.PrivacyPolicy -> currentSub.returnTo
+                                                else -> SubScreen.None
+                                            }
                                         },
                                         modifier = Modifier.testTag("subscreen_back_button"),
                                     ) {
@@ -1129,13 +1182,14 @@ private fun AutonomoProApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
                         .let { mod ->
                             when {
-                                moreHubTitle != null -> mod.windowInsetsPadding(WindowInsets.navigationBars)
+                                moreHubTitle != null -> mod.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                                 subScreen !is SubScreen.None -> mod
                                     .windowInsetsPadding(WindowInsets.statusBars)
-                                    .windowInsetsPadding(WindowInsets.navigationBars)
-                                else -> mod
+                                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                                else -> mod.imePadding()
                             }
                         },
                     contentAlignment = Alignment.TopCenter,
@@ -1432,10 +1486,14 @@ private fun AutonomoProApp(
                                     )
                                 },
                                 onOpenProUpgrade = { showProDialog = true },
-                                onSwitchToFree = { viewModel.switchToFreePlan(userEmail.orEmpty()) },
+                                onManageSubscription = {
+                                    AppLockGuard.allowExternalLaunch()
+                                    PlayBillingManager.openPlaySubscriptionsManagement(context)
+                                },
                                 onSignOut = {
                                     performSignOut(credentialManager, scope)
                                 },
+                                onDeleteAccount = { showDeleteAccountDialog = true },
                                 onMessage = viewModel::emitMessage,
                                 publicIntakeUrl = publicIntakeUrl,
                             )
@@ -1476,10 +1534,18 @@ private fun AutonomoProApp(
                                     }
                                 },
                                 onOpenProUpgrade = { showProDialog = true },
+                                onOpenPrivacyPolicy = {
+                                    subScreen = SubScreen.PrivacyPolicy(returnTo = SubScreen.Settings)
+                                },
+                                onRequestDeleteAccount = { showDeleteAccountDialog = true },
                                 onSave = { updated ->
                                     appPreferences.save(updated)
                                     viewModel.emitMessage("Configurações salvas!")
                                 },
+                            )
+
+                            is SubScreen.PrivacyPolicy -> PrivacyPolicyScreen(
+                                onBack = { subScreen = sub.returnTo },
                             )
 
                             SubScreen.Notifications -> NotificationsScreen(
@@ -2032,10 +2098,44 @@ private fun AutonomoProApp(
     if (showProDialog) {
         ProUpgradeDialog(
             userEmail = userEmail,
-            trialUsed = profile.trialUsed,
+            billingState = billingState,
             onDismiss = { showProDialog = false },
-            onStartTrial = { viewModel.activateProTrial(userEmail.orEmpty()) },
-            onActivatePro = { viewModel.activateProPlan(userEmail.orEmpty()) },
+            onSubscribeClick = {
+                AppLockGuard.allowExternalLaunch()
+                playBillingManager.launchProSubscriptionFlow(
+                    activity = context.findActivityOrNull(),
+                    userId = currentUserId,
+                )
+            },
+            onRestorePurchaseClick = {
+                playBillingManager.refreshPurchases(silent = false)
+            },
+            onOpenPrivacyPolicy = {
+                subScreen = SubScreen.PrivacyPolicy(returnTo = subScreen)
+            },
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountDialog(
+            userEmail = userEmail,
+            isBusy = isBusy,
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirmDelete = {
+                AppLockGuard.allowExternalLaunch()
+                viewModel.deleteAccountCompletely(
+                    onReauthRequested = { reauthenticateWithGoogle(context, credentialManager) },
+                    onBeforeSignOutCleanup = {
+                        LocalAlertScheduler.syncAlarms(context, emptyList(), emptyList())
+                        FileStorageHelper.clearAllLocalMediaAndPdfs(context)
+                        appPreferences.clearAll()
+                    },
+                    onComplete = {
+                        showDeleteAccountDialog = false
+                        performSignOut(credentialManager, scope)
+                    },
+                )
+            },
         )
     }
 
@@ -2106,4 +2206,10 @@ private fun AutonomoProApp(
             onDismiss = { pendingChecklist = null },
         )
     }
+}
+
+private tailrec fun android.content.Context?.findActivityOrNull(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
 }

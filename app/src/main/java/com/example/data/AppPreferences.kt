@@ -191,6 +191,11 @@ class AppPreferences(context: Context) {
         _settings.value = _settings.value.copy(dismissedRestorePrompt = dismissed)
     }
 
+    fun clearAll() {
+        prefs.edit().clear().apply()
+        _settings.value = AppSettings()
+    }
+
     companion object {
         const val DEFAULT_DELETE_PASSWORD = "1234"
         private const val PREFS_NAME = "autonomo_pro_prefs"

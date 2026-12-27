@@ -389,6 +389,88 @@ class AppRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * Permanently deletes all user-owned Firestore documents (private subcollections, public quotes
+     * + their subcollections, public intake requests + photos, public profile, and user profile doc).
+     * Subcollections of public documents are deleted before parent docs so security rules pass.
+     */
+    suspend fun deleteAllUserCloudData(): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+
+            suspend fun deleteDocsInBatches(refs: List<com.google.firebase.firestore.DocumentReference>) {
+                refs.chunked(350).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it) }
+                    batch.commit().await()
+                }
+            }
+
+            // 1. Private subcollections under /users/{uid}
+            val subCollections = listOf(
+                clientsCol(uid),
+                catalogCol(uid),
+                techVisitsCol(uid),
+                quotesCol(uid),
+                workOrdersCol(uid),
+                appointmentsCol(uid),
+                expensesCol(uid),
+                userDoc(uid).collection("scheduleConfig"),
+            )
+            subCollections.forEach { col ->
+                path = col.path
+                val snap = col.get().await()
+                if (!snap.isEmpty) {
+                    deleteDocsInBatches(snap.documents.map { it.reference })
+                }
+            }
+
+            // 2. Public quote requests + their /photos subcollections
+            path = publicQuoteRequestsCol().path
+            val reqSnap = publicQuoteRequestsCol().whereEqualTo("ownerUid", uid).get().await()
+            reqSnap.documents.forEach { reqDoc ->
+                val photosSnap = reqDoc.reference.collection("photos").get().await()
+                if (!photosSnap.isEmpty) {
+                    deleteDocsInBatches(photosSnap.documents.map { it.reference })
+                }
+                reqDoc.reference.delete().await()
+            }
+
+            // 3. Public quotes + their subcollections (advanceReceipts, warrantyPhotos, quoteRequestPhotos)
+            path = publicQuotesCol().path
+            val pubQuotesSnap = publicQuotesCol().whereEqualTo("ownerUid", uid).get().await()
+            pubQuotesSnap.documents.forEach { pubDoc ->
+                listOf("advanceReceipts", "warrantyPhotos", "quoteRequestPhotos").forEach { subName ->
+                    val subSnap = pubDoc.reference.collection(subName).get().await()
+                    if (!subSnap.isEmpty) {
+                        deleteDocsInBatches(subSnap.documents.map { it.reference })
+                    }
+                }
+                pubDoc.reference.delete().await()
+            }
+
+            // 4. Public profile document(s)
+            path = publicProfilesCol().path
+            val pubProfileSnap = publicProfilesCol().whereEqualTo("ownerUid", uid).get().await()
+            if (!pubProfileSnap.isEmpty) {
+                deleteDocsInBatches(pubProfileSnap.documents.map { it.reference })
+            }
+
+            // 5. User root profile document
+            val rootRef = userDoc(uid)
+            path = rootRef.path
+            rootRef.delete().await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // ---- SCHEDULE CONFIG & APPOINTMENTS ----
 
     fun observeScheduleConfig(userId: String): Flow<ScheduleConfig> = flow {
@@ -749,7 +831,7 @@ class AppRepository(private val db: FirebaseFirestore) {
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(Client::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedBy { it.fullName.lowercase() }
+                        .sortedBy { it.displayName().lowercase() }
                 }
                 .logFirestoreErrors(OperationType.LIST, path, userId)
         )
@@ -759,9 +841,35 @@ class AppRepository(private val db: FirebaseFirestore) {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/clients"
         return try {
             val uid = requireUserId()
-            val cpfDigits = BrazilUtils.onlyDigits(client.cpf)
-            if (cpfDigits.isNotEmpty()) {
-                require(BrazilUtils.isValidCpf(cpfDigits)) { "CPF inválido. Confira os dígitos ou deixe em branco." }
+            val resolvedType = ClientType.fromRaw(client.clientType)
+            val docDigits = BrazilUtils.onlyDigits(client.cpf)
+            if (docDigits.isNotEmpty()) {
+                if (resolvedType == ClientType.PJ) {
+                    require(BrazilUtils.isValidCnpj(docDigits)) {
+                        "CNPJ inválido. Confira os 14 dígitos ou deixe em branco."
+                    }
+                } else {
+                    require(BrazilUtils.isValidCpf(docDigits)) {
+                        "CPF inválido. Confira os 11 dígitos ou deixe em branco."
+                    }
+                }
+            }
+            val formattedDoc = when {
+                docDigits.isEmpty() -> ""
+                resolvedType == ClientType.PJ -> BrazilUtils.formatCnpj(docDigits).take(18)
+                else -> BrazilUtils.formatCpf(docDigits).take(14)
+            }
+            val primaryPhoneDigits = BrazilUtils.onlyDigits(client.phone).take(11)
+            val formattedPrimaryPhone = if (primaryPhoneDigits.isNotEmpty()) {
+                BrazilUtils.formatPhone(primaryPhoneDigits).take(20)
+            } else {
+                client.phone.trim().take(20)
+            }
+            val secondaryPhoneDigits = BrazilUtils.onlyDigits(client.secondaryPhone).take(11)
+            val formattedSecondaryPhone = if (secondaryPhoneDigits.isNotEmpty()) {
+                BrazilUtils.formatPhone(secondaryPhoneDigits).take(20)
+            } else {
+                ""
             }
             val cepDigits = BrazilUtils.onlyDigits(client.cep)
             val isNew = client.id.isBlank()
@@ -769,9 +877,14 @@ class AppRepository(private val db: FirebaseFirestore) {
             path = ref.path
 
             val base = buildMap<String, Any> {
+                put("clientType", resolvedType.name)
                 put("fullName", client.fullName.trim().take(120))
-                put("cpf", if (cpfDigits.isNotEmpty()) BrazilUtils.formatCpf(cpfDigits).take(14) else "")
-                put("phone", BrazilUtils.formatPhone(client.phone).take(20))
+                put("tradeName", if (resolvedType == ClientType.PJ) client.tradeName.trim().take(120) else "")
+                put("cpf", formattedDoc)
+                put("stateRegistration", if (resolvedType == ClientType.PJ) client.stateRegistration.trim().take(30) else "")
+                put("contactPerson", if (resolvedType == ClientType.PJ) client.contactPerson.trim().take(120) else "")
+                put("phone", formattedPrimaryPhone)
+                put("secondaryPhone", formattedSecondaryPhone)
                 put("cep", if (cepDigits.isNotEmpty()) BrazilUtils.formatCep(cepDigits).take(10) else "")
                 put("street", client.street.trim().take(160))
                 put("number", client.number.trim().take(20))

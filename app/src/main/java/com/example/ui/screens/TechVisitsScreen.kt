@@ -8,13 +8,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -602,6 +608,8 @@ private fun TechVisitFullScreenForm(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -609,7 +617,7 @@ private fun TechVisitFullScreenForm(
                 // Searchable client selector
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = selectedClient?.fullName.orEmpty(),
+                        value = selectedClient?.displayName().orEmpty(),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Cliente *") },
@@ -789,8 +797,8 @@ private fun TechVisitFullScreenForm(
                                 TechVisit(
                                     id = existing?.id.orEmpty(),
                                     clientId = client.id,
-                                    clientName = client.fullName,
-                                    clientPhone = client.phone,
+                                    clientName = client.displayName().take(120),
+                                    clientPhone = BrazilUtils.formatPhone(client.phone).ifBlank { client.phone },
                                     clientAddress = client.formattedAddress(),
                                     scheduledDate = cleanDate,
                                     scheduledTime = cleanTime,
@@ -996,6 +1004,8 @@ private fun TechVisitDetailFullScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

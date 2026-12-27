@@ -41,6 +41,33 @@ object BrazilUtils {
         return secondCheck == digits[10].digitToInt()
     }
 
+    /** Real Brazilian mod-11 CNPJ validator rejecting repeated digits and wrong check digits. */
+    fun isValidCnpj(rawCnpj: String): Boolean {
+        val digits = onlyDigits(rawCnpj)
+        if (digits.length != 14) return false
+        if (digits.all { it == digits[0] }) return false
+
+        val weights1 = intArrayOf(5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
+        val weights2 = intArrayOf(6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
+
+        val sum1 = (0..11).sumOf { idx -> digits[idx].digitToInt() * weights1[idx] }
+        val rem1 = sum1 % 11
+        val check1 = if (rem1 < 2) 0 else 11 - rem1
+        if (check1 != digits[12].digitToInt()) return false
+
+        val sum2 = (0..12).sumOf { idx -> digits[idx].digitToInt() * weights2[idx] }
+        val rem2 = sum2 % 11
+        val check2 = if (rem2 < 2) 0 else 11 - rem2
+        return check2 == digits[13].digitToInt()
+    }
+
+    private val emailRegex = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+
+    fun isValidEmail(rawEmail: String): Boolean {
+        val trimmed = rawEmail.trim()
+        return trimmed.isNotEmpty() && emailRegex.matches(trimmed)
+    }
+
     fun formatCpf(raw: String): String {
         val d = onlyDigits(raw).take(11)
         return buildString {

@@ -94,9 +94,14 @@ service cloud.firestore {
     // Only fullName, phone, and street (address) are mandatory
     function isValidClient(data, userId) {
       return data.userId == userId &&
+        (!('clientType' in data) || data.clientType in ['PF', 'PJ']) &&
         isValidBoundedString(data.fullName, 1, 120) &&
-        isValidBoundedString(data.cpf, 0, 14) &&
+        isValidOptionalString(data, 'tradeName', 120) &&
+        isValidBoundedString(data.cpf, 0, 18) &&
+        isValidOptionalString(data, 'stateRegistration', 30) &&
+        isValidOptionalString(data, 'contactPerson', 120) &&
         isValidBoundedString(data.phone, 10, 20) &&
+        isValidOptionalString(data, 'secondaryPhone', 20) &&
         isValidBoundedString(data.cep, 0, 10) &&
         isValidBoundedString(data.street, 1, 160) &&
         isValidBoundedString(data.number, 0, 20) &&
@@ -814,7 +819,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
           isValidId(clientId) &&
           incoming().keys().hasAll(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'clientType', 'fullName', 'tradeName', 'cpf', 'stateRegistration', 'contactPerson', 'phone', 'secondaryPhone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'createdAt', 'updatedAt']) &&
           isValidClient(incoming(), userId);
 
         allow update: if isOwner(userId) &&
@@ -822,7 +827,7 @@ service cloud.firestore {
           isValidClient(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'cpf', 'phone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['clientType', 'fullName', 'tradeName', 'cpf', 'stateRegistration', 'contactPerson', 'phone', 'secondaryPhone', 'cep', 'street', 'number', 'neighborhood', 'city', 'state', 'email', 'photoPath', 'notes', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(clientId);
       }

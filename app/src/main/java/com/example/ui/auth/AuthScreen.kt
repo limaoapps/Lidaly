@@ -197,6 +197,43 @@ fun performSignOut(
     }
 }
 
+suspend fun reauthenticateWithGoogle(
+    context: Context,
+    credentialManager: CredentialManager,
+): Result<Unit> {
+    val user = Firebase.auth.currentUser
+        ?: return Result.failure(IllegalStateException("Nenhuma sessão Google conectada."))
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Não foi possível validar sua sessão neste momento."))
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        return Result.failure(IllegalStateException("Configuração de login ausente."))
+    }
+    return try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        val cred = credentialManager.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Não foi possível confirmar sua conta Google."))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Log.w("Auth", "Reauthentication cancelled: ${e.message}", e)
+        Result.failure(IllegalStateException("Confirmação com Google cancelada."))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("Auth", "Reauthentication failed", e)
+        Result.failure(e)
+    }
+}
+
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
@@ -208,6 +245,7 @@ fun AuthScreen(
     var isCheckingSession by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -412,11 +450,39 @@ fun AuthScreen(
 
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Seus dados ficam salvos na nuvem com segurança.\nComece grátis • Atualize para o Plano Pro quando quiser.",
+                    text = "Seus dados ficam salvos na nuvem com segurança.\nComece grátis • Assine o Plano Pro pela Google Play quando quiser.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                androidx.compose.material3.TextButton(
+                    onClick = { showPrivacyDialog = true },
+                    modifier = Modifier.testTag("auth_privacy_policy_button"),
+                ) {
+                    Text(
+                        text = "Política de Privacidade e Termos de Uso",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+
+        if (showPrivacyDialog) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showPrivacyDialog = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                ) {
+                    com.example.ui.screens.PrivacyPolicyScreen(
+                        onBack = { showPrivacyDialog = false },
+                    )
+                }
             }
         }
     }

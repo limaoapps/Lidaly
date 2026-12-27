@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -970,9 +974,9 @@ fun QuoteFormScreen(
             id = existingQuote?.id.orEmpty(),
             quoteNumber = existingQuote?.quoteNumber ?: profile.nextQuoteNumber,
             clientId = client.id,
-            clientName = client.fullName,
-            clientCpf = client.cpf,
-            clientPhone = client.phone,
+            clientName = client.displayName().take(120),
+            clientCpf = client.formattedDocument(),
+            clientPhone = BrazilUtils.formatPhone(client.phone).ifBlank { client.phone },
             clientAddress = client.formattedAddress(),
             serviceType = serviceType.trim(),
             description = description.trim(),
@@ -1026,8 +1030,9 @@ fun QuoteFormScreen(
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = selectedClient?.let { client ->
-                    if (client.city.isNotBlank()) "${client.fullName} • ${client.city}/${client.state}"
-                    else client.fullName
+                    val name = client.displayName()
+                    if (client.city.isNotBlank()) "$name • ${client.city}/${client.state}"
+                    else name
                 }.orEmpty(),
                 onValueChange = {},
                 readOnly = true,
@@ -1725,7 +1730,8 @@ private fun AddQuoteMaterialDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .consumeWindowInsets(innerPadding)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1940,7 +1946,7 @@ private fun CatalogPickerDialog(
                         shadowElevation = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars),
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                     ) {
                         Button(
                             onClick = onDismiss,
@@ -1972,6 +1978,8 @@ private fun CatalogPickerDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -2089,7 +2097,9 @@ private fun CatalogPickerDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .consumeWindowInsets(innerPadding)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {

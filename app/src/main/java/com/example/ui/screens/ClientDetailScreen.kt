@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.HomeRepairService
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
@@ -216,11 +218,15 @@ fun clientMatchesRecord(
 ): Boolean {
     if (recordClientId.isNotBlank() && recordClientId == client.id) return true
     val clientNameNorm = client.fullName.trim().lowercase()
+    val clientTradeNorm = client.tradeName.trim().lowercase()
     val recNameNorm = recordName.trim().lowercase()
     if (clientNameNorm.isNotBlank() && recNameNorm == clientNameNorm) return true
+    if (clientTradeNorm.isNotBlank() && recNameNorm == clientTradeNorm) return true
     val clientDigits = BrazilUtils.onlyDigits(client.phone)
+    val secDigits = BrazilUtils.onlyDigits(client.secondaryPhone)
     val recDigits = BrazilUtils.onlyDigits(recordPhone)
     if (clientDigits.length >= 10 && recDigits == clientDigits) return true
+    if (secDigits.length >= 10 && recDigits == secDigits) return true
     return false
 }
 
@@ -339,8 +345,9 @@ fun ClientDetailScreen(
         historyEntries.take(visibleHistoryCount)
     }
 
-    val initials = remember(client.fullName) {
-        client.fullName
+    val heroDisplayName = client.displayName()
+    val initials = remember(heroDisplayName) {
+        heroDisplayName
             .trim()
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
@@ -379,12 +386,13 @@ fun ClientDetailScreen(
                         .padding(horizontal = 20.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val avatarShape = if (client.isPjClient()) RoundedCornerShape(24.dp) else CircleShape
                     Box(
                         modifier = Modifier
                             .size(96.dp)
-                            .clip(CircleShape)
+                            .clip(avatarShape)
                             .background(NavyPrimary)
-                            .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                            .border(3.dp, MaterialTheme.colorScheme.surface, avatarShape)
                             .let { mod ->
                                 if (avatarFile != null) mod.clickable { previewPhotoPath = avatarFile.absolutePath }
                                 else mod
@@ -395,9 +403,16 @@ fun ClientDetailScreen(
                         if (avatarFile != null) {
                             AsyncImage(
                                 model = avatarFile,
-                                contentDescription = "Foto de ${client.fullName}",
+                                contentDescription = "Foto de $heroDisplayName",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (client.isPjClient()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Business,
+                                contentDescription = "Pessoa Jurídica",
+                                tint = Color.White,
+                                modifier = Modifier.size(44.dp),
                             )
                         } else {
                             Text(
@@ -409,10 +424,25 @@ fun ClientDetailScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (client.isPjClient()) NavyPrimary.copy(alpha = 0.14f) else EmeraldSecondary.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = client.clientTypeEnum().label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (client.isPjClient()) NavyPrimary else EmeraldSecondary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = client.fullName,
+                        text = heroDisplayName,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center,
@@ -420,8 +450,19 @@ fun ClientDetailScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (client.isPjClient() && client.tradeName.isNotBlank() && !client.tradeName.equals(client.fullName, ignoreCase = true)) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Razão Social: ${client.fullName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     val addressDisplay = buildString {
                         append(client.formattedAddress())
@@ -432,10 +473,23 @@ fun ClientDetailScreen(
                         text = addressDisplay.ifBlank { "Endereço não informado" },
                     )
                     Spacer(Modifier.height(4.dp))
+                    val phonesText = buildString {
+                        append(BrazilUtils.formatPhone(client.phone).ifBlank { "Telefone não informado" })
+                        if (client.secondaryPhone.isNotBlank()) {
+                            append(" • ${BrazilUtils.formatPhone(client.secondaryPhone)}")
+                        }
+                    }
                     CenteredProfileLine(
                         icon = Icons.Rounded.Phone,
-                        text = BrazilUtils.formatPhone(client.phone).ifBlank { "Telefone não informado" },
+                        text = phonesText,
                     )
+                    if (client.isPjClient() && client.contactPerson.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        CenteredProfileLine(
+                            icon = Icons.Rounded.Person,
+                            text = "Responsável: ${client.contactPerson}",
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     CenteredProfileLine(
                         icon = Icons.Rounded.Email,
@@ -444,10 +498,15 @@ fun ClientDetailScreen(
                     Spacer(Modifier.height(4.dp))
                     CenteredProfileLine(
                         icon = Icons.Rounded.Badge,
-                        text = if (client.cpf.isNotBlank()) {
-                            "${BrazilUtils.documentLabel(client.cpf)}: ${BrazilUtils.formatDocument(client.cpf)}"
-                        } else {
-                            "CPF não informado"
+                        text = buildString {
+                            if (client.cpf.isNotBlank()) {
+                                append("${client.documentTag()}: ${client.formattedDocument()}")
+                            } else {
+                                append(if (client.isPjClient()) "CNPJ não informado" else "CPF não informado")
+                            }
+                            if (client.isPjClient() && client.stateRegistration.isNotBlank()) {
+                                append(" • IE: ${client.stateRegistration}")
+                            }
                         },
                     )
 
@@ -462,7 +521,7 @@ fun ClientDetailScreen(
                                 WhatsAppHelper.sendMessage(
                                     context,
                                     client.phone,
-                                    "Olá, ${client.fullName}! Tudo bem?",
+                                    "Olá, $heroDisplayName! Tudo bem?",
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(

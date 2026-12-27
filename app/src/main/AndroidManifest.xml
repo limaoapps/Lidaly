@@ -44,6 +44,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
+                    android:host="gen-lang-client-0704550382.web.app"
+                    android:pathPrefix="/orcamento" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
                     android:host="autonomopro.app"
                     android:pathPrefix="/orcamento" />
             </intent-filter>

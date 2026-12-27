@@ -376,4 +376,21 @@ object FileStorageHelper {
             Result.failure(e)
         }
     }
+
+    suspend fun clearAllLocalMediaAndPdfs(context: Context) = withContext(Dispatchers.IO) {
+        val dirsToClear = listOf(
+            "os_photos",
+            "quote_requests",
+            "receipts",
+            "signatures",
+            "logos",
+            "client_photos",
+            "pdfs",
+        )
+        dirsToClear.forEach { dirName ->
+            runCatching { File(context.filesDir, dirName).deleteRecursively() }
+        }
+        runCatching { File(context.cacheDir, "camera_captures").deleteRecursively() }
+        runCatching { File(context.cacheDir, "pdfs").deleteRecursively() }
+    }
 }

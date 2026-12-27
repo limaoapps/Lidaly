@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -967,7 +970,8 @@ private fun ScheduleSettingsFullScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .consumeWindowInsets(innerPadding)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1254,7 +1258,8 @@ private fun AppointmentFormFullScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .consumeWindowInsets(innerPadding)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1275,7 +1280,7 @@ private fun AppointmentFormFullScreen(
                     onExpandedChange = { clientExpanded = !clientExpanded },
                 ) {
                     OutlinedTextField(
-                        value = selectedClient?.fullName.orEmpty(),
+                        value = selectedClient?.displayName().orEmpty(),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Cliente *") },
@@ -1293,7 +1298,11 @@ private fun AppointmentFormFullScreen(
                     ) {
                         clients.forEach { c ->
                             DropdownMenuItem(
-                                text = { Text(c.fullName) },
+                                text = {
+                                    Text(
+                                        if (c.isPjClient()) "${c.displayName()} (PJ)" else c.displayName()
+                                    )
+                                },
                                 onClick = {
                                     selectedClient = c
                                     clientExpanded = false
@@ -1401,8 +1410,8 @@ private fun AppointmentFormFullScreen(
                                 Appointment(
                                     slotKey = BrazilUtils.buildSlotKey(selectedDate, selectedTime),
                                     clientId = client.id,
-                                    clientName = client.fullName,
-                                    clientPhone = client.phone,
+                                    clientName = client.displayName().take(120),
+                                    clientPhone = BrazilUtils.formatPhone(client.phone).ifBlank { client.phone },
                                     clientAddress = client.formattedAddress(),
                                     serviceType = serviceType.trim(),
                                     scheduledDate = selectedDate,

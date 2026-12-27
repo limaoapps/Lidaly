@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -639,11 +641,14 @@ fun PhotoPreviewDialog(
 @Composable
 fun ProUpgradeDialog(
     userEmail: String? = null,
-    trialUsed: Boolean = false,
+    billingState: com.example.util.PlayBillingState = com.example.util.PlayBillingState(),
     onDismiss: () -> Unit,
-    onStartTrial: () -> Unit = {},
-    onActivatePro: () -> Unit,
+    onSubscribeClick: () -> Unit,
+    onRestorePurchaseClick: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {},
 ) {
+    val priceDisplay = "${billingState.formattedPrice}/mês"
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -655,7 +660,10 @@ fun ProUpgradeDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -692,15 +700,24 @@ fun ProUpgradeDialog(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "R$ 29,90/mês",
+                        text = priceDisplay,
                         style = MaterialTheme.typography.titleLarge,
                         color = EmeraldSecondary,
                         fontWeight = FontWeight.ExtraBold,
                     )
+                    if (billingState.offerDescription.isNotBlank()) {
+                        Text(
+                            text = billingState.offerDescription,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSecondary,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     userEmail?.takeIf { it.isNotBlank() }?.let { email ->
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Vinculado ao e-mail: $email",
+                            text = "Conta: $email",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -714,7 +731,7 @@ fun ProUpgradeDialog(
                         "PDF sem marca d'água e com sua logo própria",
                         "Chave Pix nos recibos e cobrança rápida no WhatsApp",
                         "Financeiro completo com despesas e lucro líquido",
-                        "Duplicar orçamentos, follow-up e retorno recorrente",
+                        "Backup e restauração automática no Google Drive",
                         "Alertas reais na barra do celular com app fechado",
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -735,41 +752,31 @@ fun ProUpgradeDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
-
-                    if (!trialUsed) {
-                        Button(
-                            onClick = {
-                                onStartTrial()
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldSecondary,
-                                contentColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("start_pro_trial_button"),
+                    billingState.statusMessage?.takeIf { it.isNotBlank() }?.let { statusMsg ->
+                        Spacer(Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Testar 7 dias grátis",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                text = statusMsg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(10.dp),
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
 
+                    Spacer(Modifier.height(16.dp))
+
                     Button(
-                        onClick = {
-                            onActivatePro()
-                            onDismiss()
-                        },
+                        onClick = onSubscribeClick,
+                        enabled = !billingState.isPurchasing && !billingState.isLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = NavyPrimary,
+                            containerColor = EmeraldSecondary,
                             contentColor = Color.White,
                         ),
                         modifier = Modifier
@@ -777,19 +784,57 @@ fun ProUpgradeDialog(
                             .height(50.dp)
                             .testTag("activate_pro_button"),
                     ) {
-                        Text(
-                            text = "Ativar Lidaly Pro • R$ 29,90/mês",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        if (billingState.isPurchasing || billingState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Processando...")
+                        } else {
+                            Text(
+                                text = if (billingState.hasFreeTrialOffer) {
+                                    "Testar grátis e assinar • $priceDisplay"
+                                } else {
+                                    "Assinar via Google Play • $priceDisplay"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(4.dp))
+
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Modo desenvolvimento: ativação simulada vinculada ao e-mail.",
+                        text = "Cobrança recorrente pela Google Play Store. Cancele quando quiser nas configurações de assinaturas do Google Play.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        TextButton(
+                            onClick = onRestorePurchaseClick,
+                            enabled = !billingState.isPurchasing,
+                            modifier = Modifier.testTag("restore_purchase_button"),
+                        ) {
+                            Text("Já assinei • Verificar")
+                        }
+                        TextButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenPrivacyPolicy()
+                            },
+                            modifier = Modifier.testTag("paywall_privacy_button"),
+                        ) {
+                            Text("Privacidade e Termos")
+                        }
+                    }
+
                     TextButton(onClick = onDismiss) {
                         Text("Continuar no Plano Grátis")
                     }

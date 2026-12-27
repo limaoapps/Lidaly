@@ -150,14 +150,29 @@ data class UserProfile(
         }
 }
 
+enum class ClientType(val label: String, val shortLabel: String) {
+    PF("Pessoa Física", "PF"),
+    PJ("Pessoa Jurídica", "PJ");
+
+    companion object {
+        fun fromRaw(raw: String?): ClientType =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PF
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Client(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val clientType: String = ClientType.PF.name,
     val fullName: String = "",
+    val tradeName: String = "",
     val cpf: String = "",
+    val stateRegistration: String = "",
+    val contactPerson: String = "",
     val phone: String = "",
+    val secondaryPhone: String = "",
     val cep: String = "",
     val street: String = "",
     val number: String = "",
@@ -170,6 +185,20 @@ data class Client(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
+    fun clientTypeEnum(): ClientType = ClientType.fromRaw(clientType)
+
+    fun isPjClient(): Boolean = clientTypeEnum() == ClientType.PJ
+
+    fun displayName(): String =
+        if (isPjClient() && tradeName.isNotBlank()) tradeName.trim() else fullName.trim()
+
+    fun documentTag(): String =
+        if (cpf.isNotBlank()) com.example.util.BrazilUtils.documentLabel(cpf)
+        else if (isPjClient()) "CNPJ" else "CPF"
+
+    fun formattedDocument(): String =
+        if (cpf.isNotBlank()) com.example.util.BrazilUtils.formatDocument(cpf) else ""
+
     fun formattedAddress(): String = buildString {
         append(street.trim())
         if (number.isNotBlank()) append(", ${number.trim()}")
